@@ -873,7 +873,7 @@ append_day(WeatherApplet *applet,
                      G_CALLBACK(select_day), applet);
     gtk_widget_set_tooltip_text(event_box,
                                 "Anklicken: Temperaturverlauf; erneut anklicken: Stunden");
-    gtk_box_pack_start(GTK_BOX(applet->days_box), event_box, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(applet->days_box), event_box, FALSE, FALSE, 0);
     gtk_widget_show_all(event_box);
 
     g_free(date);
@@ -2080,7 +2080,7 @@ apply_theme(WeatherApplet *applet)
         "menu#tux-wetter-popup {"
         " background-image: linear-gradient(145deg, %s 0%%, %s 100%%);"
         " border: 1px solid rgba(255,255,255,0.28);"
-        " border-radius: 20px; color: #ffffff; padding: 18px; }"
+        " border-radius: 20px; color: #ffffff; padding: 12px; }"
         "menu#tux-wetter-popup > menuitem { padding: 0; margin: 0; background: none; border: 0; }"
         "menu#tux-wetter-popup label { color: #ffffff; }"
         "menu#tux-wetter-popup .weather-title, menu#tux-wetter-popup button.weather-title label { font-size: 24pt; font-weight: 600; }"
@@ -2752,7 +2752,6 @@ pointer_over_widget(GtkWidget *widget,
         event->y_root >= y && event->y_root < y + allocation.height;
 }
 
-/* A GtkMenu swallows clicks on child widgets, so hit-test the buttons here. */
 static gboolean
 menu_button_event(GtkWidget *menu,
                   GdkEventButton *event,
@@ -2862,7 +2861,7 @@ static GtkWidget *
 build_popover(WeatherApplet *applet)
 {
     gboolean english = use_english(applet);
-    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     GtkWidget *previous = gtk_button_new_with_label("‹");
     GtkWidget *next = gtk_button_new_with_label("›");
@@ -2871,8 +2870,6 @@ build_popover(WeatherApplet *applet)
     GtkWidget *current_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
     GtkWidget *current_top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     GtkWidget *icon_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    GtkWidget *hours_scroller;
-    GtkWidget *scroller;
     GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *version;
     GtkWidget *menu = gtk_menu_new();
@@ -2908,15 +2905,13 @@ build_popover(WeatherApplet *applet)
         }
     }
     g_object_set_data(G_OBJECT(applet->update_link), "action", GINT_TO_POINTER(2));
-    {
-        applet->prev_button = previous;
-        applet->next_button = next;
-        applet->settings_button = settings;
-        g_signal_connect(menu, "button-press-event",
-                         G_CALLBACK(menu_button_event), applet);
-        g_signal_connect(menu, "button-release-event",
-                         G_CALLBACK(menu_button_event), applet);
-    }
+    applet->prev_button = previous;
+    applet->next_button = next;
+    applet->settings_button = settings;
+    g_signal_connect(menu, "button-press-event",
+                     G_CALLBACK(menu_button_event), applet);
+    g_signal_connect(menu, "button-release-event",
+                     G_CALLBACK(menu_button_event), applet);
     gtk_button_set_relief(GTK_BUTTON(previous), GTK_RELIEF_NONE);
     gtk_button_set_relief(GTK_BUTTON(next), GTK_RELIEF_NONE);
     gtk_button_set_relief(GTK_BUTTON(settings), GTK_RELIEF_NONE);
@@ -2969,12 +2964,7 @@ build_popover(WeatherApplet *applet)
                                      "weather-day");
     gtk_box_pack_start(GTK_BOX(outer), applet->hours_title, FALSE, FALSE, 0);
     applet->hours_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
-    hours_scroller = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(hours_scroller),
-                                   GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
-    gtk_widget_set_size_request(hours_scroller, 440, -1);
-    gtk_container_add(GTK_CONTAINER(hours_scroller), applet->hours_box);
-    gtk_box_pack_start(GTK_BOX(outer), hours_scroller, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), applet->hours_box, FALSE, FALSE, 0);
 
     applet->info = make_label(english ? "Sunrise · UV · Rain" :
                               "Sonnenzeiten · UV · Regen", "weather-small");
@@ -2991,13 +2981,8 @@ build_popover(WeatherApplet *applet)
     applet->days_title = make_label(english ? "7-day forecast" :
                                     "7-Tage-Vorschau", "weather-day");
     gtk_box_pack_start(GTK_BOX(outer), applet->days_title, FALSE, FALSE, 0);
-    applet->days_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    scroller = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller),
-                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(scroller, -1, 238);
-    gtk_container_add(GTK_CONTAINER(scroller), applet->days_box);
-    gtk_box_pack_start(GTK_BOX(outer), scroller, FALSE, FALSE, 0);
+    applet->days_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_pack_start(GTK_BOX(outer), applet->days_box, FALSE, FALSE, 0);
 
     applet->source = make_label("Wetterdaten: Open-Meteo.com", "weather-source");
     gtk_widget_set_halign(applet->source, GTK_ALIGN_END);
@@ -3006,11 +2991,12 @@ build_popover(WeatherApplet *applet)
                          " for from TuxWetter KDE Widget from Mastertac",
                          "weather-source");
     gtk_widget_set_halign(version, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(version, 8);
     gtk_label_set_line_wrap(GTK_LABEL(version), TRUE);
     gtk_box_pack_start(GTK_BOX(footer), version, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(outer), footer, FALSE, FALSE, 0);
     apply_theme(applet);
-    return applet->popover;
+    return menu;
 }
 
 static void
