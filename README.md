@@ -1,4 +1,4 @@
-# TuX-Wetter XFCE 0.4 — Schnellinstallation
+# TuX-Wetter XFCE 0.5 — Schnellinstallation
 
 Diese Anleitung installiert das Plugin für den aktuellen Benutzer. Das Wetter
 wird über kostenlose, öffentliche Dienste geladen; ein API-Schlüssel ist nicht
@@ -41,10 +41,10 @@ Für optionale Desktop-Benachrichtigungen bei Warnungen zusätzlich installieren
 
 ## 2. Paket entpacken
 
-Lade das [Installationspaket xfce4-tux-wetter-0.4.zip](https://github.com/19nkn80/Tux-Wetter-XFCE4/raw/refs/heads/main/xfce4-tux-wetter-0.4.zip)
+Lade das [Installationspaket xfce4-tux-wetter-0.5.zip](https://github.com/19nkn80/Tux-Wetter-XFCE4/raw/refs/heads/main/xfce4-tux-wetter-0.5.zip)
 herunter. Wechsle im Dateimanager in den Ordner mit der ZIP-Datei, klicke
 sie mit der rechten Maustaste an und wähle **Hier entpacken**. Öffne
-anschließend den entpackten Ordner `xfce4-tux-wetter-0.4` und dort ein Terminal.
+anschließend den entpackten Ordner `xfce4-tux-wetter-0.5` und dort ein Terminal.
 
 Wenn du das Repository bereits geklont hast, kannst du stattdessen direkt
 in dessen Ordner ein Terminal öffnen und mit Schritt 3 fortfahren.
@@ -75,17 +75,21 @@ Rechtsklick auf ein XFCE-Panel → **Panel → Neue Elemente hinzufügen** →
   und Temperatur in dreistündigen Abständen. Ein erneuter Klick zeigt wieder
   die nächsten Stunden. In Version 0.4 ersetzt diese Übersicht den Graphen.
 - Unten links im Wetterfenster stehen die Version und der Hinweis auf das
-  ursprüngliche KDE-Widget von Mastertac.
+  ursprüngliche KDE-Widget von Mastertac. Ein Klick auf **Mastertac** öffnet
+  dessen Release-Seite im Browser.
 
 ## Updates
 
-Das Plugin prüft höchstens einmal täglich über die öffentliche GitHub-API
-(ohne Anmeldung), ob es eine neuere Version gibt. Ist das der Fall, erscheint
+Das Plugin prüft höchstens einmal täglich über das neueste veröffentlichte
+GitHub-Release (ohne Anmeldung), ob es eine höhere Versionsnummer gibt.
+Ist das der Fall, erscheint
 ein Fenster mit **Updaten** / **Abbrechen**. *Updaten* öffnet ein Terminal und
 führt `update-user.sh` aus: Es lädt die neue Version von GitHub, baut sie,
 installiert sie und lädt das Panel neu (benötigt `curl`, `tar` und `make`).
 Manuell geht das mit `./update-user.sh` im entpackten Ordner. Die Prüfung lässt
 sich in den Einstellungen abschalten oder per Button sofort starten.
+Ein erneut veröffentlichtes Release mit derselben Versionsnummer wird nicht
+als Update erkannt; ein manuelles Update ist weiterhin möglich.
 
 ## Einstellungen und Fehlerhilfe
 

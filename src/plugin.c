@@ -16,12 +16,13 @@
 #include <string.h>
 
 #define APP_NAME "TuX-Wetter"
-#define APP_VERSION "0.4"
+#define APP_VERSION "0.5"
 #define APP_USER_AGENT "TuX-Wetter-Xfce/" APP_VERSION
 #define UPDATE_DEFAULT 15
 #define PLACES_KEY "places"
 #define RELEASES_PAGE "https://github.com/19nkn80/Tux-Wetter-XFCE4/releases"
-#define TAGS_URL "https://api.github.com/repos/19nkn80/Tux-Wetter-XFCE4/tags"
+#define LATEST_RELEASE_URL "https://api.github.com/repos/19nkn80/Tux-Wetter-XFCE4/releases/latest"
+#define ORIGINAL_RELEASES_URL "https://github.com/Mastertac2000/tux-wetter/releases"
 #define UPDATE_INTERVAL_SECONDS (24 * 60 * 60)
 
 typedef struct
@@ -55,6 +56,7 @@ typedef struct
     GtkWidget *status;
     GtkWidget *extras;
     GtkWidget *update_link;
+    GtkWidget *version_label;
     GtkWidget *prev_button;
     GtkWidget *next_button;
     GtkWidget *settings_button;
@@ -2565,33 +2567,49 @@ typedef struct
     gboolean manual;
 } UpdateRequest;
 
+static gboolean
+is_version_tag(const gchar *tag)
+{
+    const gchar *p = tag;
+
+    if (!p)
+        return FALSE;
+    if (*p == 'v' || *p == 'V')
+        p++;
+    if (!g_ascii_isdigit(*p))
+        return FALSE;
+    while (*p)
+    {
+        if (g_ascii_isdigit(*p))
+            p++;
+        else if (*p == '.' && g_ascii_isdigit(p[1]))
+            p++;
+        else
+            return FALSE;
+    }
+    return TRUE;
+}
+
 static gchar *
-newest_tag(GBytes *bytes)
+latest_release_tag(GBytes *bytes, GError **error)
 {
     JsonParser *parser = json_parser_new();
     gsize length;
     const gchar *body = g_bytes_get_data(bytes, &length);
     gchar *latest = NULL;
 
-    if (json_parser_load_from_data(parser, body, (gssize) length, NULL))
+    if (json_parser_load_from_data(parser, body, (gssize) length, error))
     {
         JsonNode *root = json_parser_get_root(parser);
-        if (root && JSON_NODE_HOLDS_ARRAY(root))
+        if (root && JSON_NODE_HOLDS_OBJECT(root))
         {
-            JsonArray *array = json_node_get_array(root);
-            guint i;
-            for (i = 0; i < json_array_get_length(array); i++)
-            {
-                JsonObject *tag = json_array_get_object_element(array, i);
-                const gchar *name = tag && json_object_has_member(tag, "name") ?
-                    json_object_get_string_member(tag, "name") : NULL;
-                if (name && (!latest || compare_versions(name, latest) > 0))
-                {
-                    g_free(latest);
-                    latest = g_strdup(name);
-                }
-            }
+            const gchar *tag = json_string(json_node_get_object(root), "tag_name");
+            if (is_version_tag(tag))
+                latest = g_strdup(tag);
         }
+        if (!latest)
+            g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                                "Latest release has no valid numeric version tag");
     }
     g_object_unref(parser);
     return latest;
@@ -2614,15 +2632,24 @@ update_loaded(GObject *source,
         const gchar *failure = NULL;
         gboolean english = use_english(applet);
 
-        if (!bytes || soup_message_get_status(request->message) >= 400)
+        if (!bytes || !SOUP_STATUS_IS_SUCCESSFUL(soup_message_get_status(request->message)))
+        {
             failure = english ? "Update check failed." :
                 "Update-Prüfung fehlgeschlagen.";
+            g_warning("%s: update check failed: %s (HTTP %u)", APP_NAME,
+                      error ? error->message : "HTTP request failed",
+                      soup_message_get_status(request->message));
+        }
         else
         {
-            latest = newest_tag(bytes);
+            latest = latest_release_tag(bytes, &error);
             if (!latest)
-                failure = english ? "No published version found." :
-                    "Keine veröffentlichte Version gefunden.";
+            {
+                failure = english ? "Invalid latest release response." :
+                    "Ungültige Antwort zum neuesten Release.";
+                g_warning("%s: invalid latest release response: %s",
+                          APP_NAME, error->message);
+            }
         }
         if (!failure)
         {
@@ -2655,9 +2682,15 @@ check_for_updates(WeatherApplet *applet,
             now - applet->last_update_check < UPDATE_INTERVAL_SECONDS)
             return;
     }
-    message = soup_message_new("GET", TAGS_URL);
+    message = soup_message_new("GET", LATEST_RELEASE_URL);
     if (!message)
+    {
+        g_warning("%s: cannot prepare update check", APP_NAME);
+        set_update_result(applet, NULL, use_english(applet)
+                          ? "Update check failed." : "Update-Prüfung fehlgeschlagen.",
+                          manual);
         return;
+    }
     headers = soup_message_get_request_headers(message);
     soup_message_headers_append(headers, "User-Agent", APP_USER_AGENT);
     soup_message_headers_append(headers, "Accept", "application/vnd.github+json");
@@ -2696,6 +2729,28 @@ pointer_over_widget(GtkWidget *widget,
 }
 
 static gboolean
+pointer_over_version_link(GtkWidget *label,
+                          GdkEventButton *event)
+{
+    GdkWindow *window = gtk_widget_get_window(label);
+    const gchar *text = gtk_label_get_text(GTK_LABEL(label));
+    const gchar *link = strstr(text, "Mastertac");
+    gint x, y, offset_x, offset_y, index, trailing;
+
+    if (!window || !gtk_widget_get_mapped(label) || !link ||
+        !pointer_over_widget(label, event))
+        return FALSE;
+    gdk_window_get_origin(window, &x, &y);
+    gtk_label_get_layout_offsets(GTK_LABEL(label), &offset_x, &offset_y);
+    if (!pango_layout_xy_to_index(gtk_label_get_layout(GTK_LABEL(label)),
+                                  (event->x_root - x - offset_x) * PANGO_SCALE,
+                                  (event->y_root - y - offset_y) * PANGO_SCALE,
+                                  &index, &trailing))
+        return FALSE;
+    return index >= link - text && index < link - text + (gint) strlen("Mastertac");
+}
+
+static gboolean
 menu_button_event(GtkWidget *menu,
                   GdkEventButton *event,
                   gpointer user_data)
@@ -2706,6 +2761,18 @@ menu_button_event(GtkWidget *menu,
     guint i;
     (void) menu;
 
+    if (event->button == 1 && applet->version_label &&
+        pointer_over_version_link(applet->version_label, event))
+    {
+        if (event->type == GDK_BUTTON_RELEASE)
+        {
+            gboolean handled = FALSE;
+            gtk_menu_popdown(GTK_MENU(applet->popover));
+            g_signal_emit_by_name(applet->version_label, "activate-link",
+                                  ORIGINAL_RELEASES_URL, &handled);
+        }
+        return TRUE;
+    }
     for (i = 0; i < G_N_ELEMENTS(buttons); i++)
     {
         if (!buttons[i] || !gtk_widget_get_visible(buttons[i]) ||
@@ -2933,9 +3000,12 @@ build_popover(WeatherApplet *applet)
     applet->source = make_label("Wetterdaten: Open-Meteo.com", "weather-source");
     gtk_widget_set_halign(applet->source, GTK_ALIGN_END);
     gtk_box_pack_start(GTK_BOX(footer), applet->source, FALSE, FALSE, 0);
-    version = make_label("TuxWetter " APP_VERSION
-                         " for from TuxWetter KDE Widget from Mastertac",
-                         "weather-source");
+    version = make_label(NULL, "weather-source");
+    gtk_label_set_markup(GTK_LABEL(version),
+                         "TuxWetter " APP_VERSION
+                         " for from TuxWetter KDE Widget from "
+                         "<a href=\"" ORIGINAL_RELEASES_URL "\">Mastertac</a>");
+    applet->version_label = version;
     gtk_widget_set_halign(version, GTK_ALIGN_START);
     gtk_widget_set_margin_top(version, 8);
     gtk_label_set_line_wrap(GTK_LABEL(version), TRUE);

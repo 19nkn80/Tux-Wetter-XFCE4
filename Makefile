@@ -28,6 +28,7 @@ test-provider: tests/test-provider.c src/plugin.c src/weather.c src/weather.h
 test: test-weather test-provider
 	./test-weather
 	./test-provider
+	sh tests/test-update.sh
 
 src/%.o: src/%.c src/weather.h
 	$(CC) $(CFLAGS) -c -o $@ $<

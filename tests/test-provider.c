@@ -115,6 +115,14 @@ test_popup_version_footer(void)
     destroy_test_applet(applet);
 }
 
+static gboolean
+intercept_link_activation(GtkLabel *label, const gchar *uri, gpointer user_data)
+{
+    (void) label;
+    *(gchar **) user_data = g_strdup(uri);
+    return TRUE;
+}
+
 static void
 test_popup_open(void)
 {
@@ -122,6 +130,7 @@ test_popup_open(void)
     GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWidget *menu;
     GdkEvent *trigger;
+    gchar *activated_uri = NULL;
 
     load_settings(applet);
     menu = make_test_popup(applet);
@@ -150,10 +159,74 @@ test_popup_open(void)
     while (gtk_events_pending())
         gtk_main_iteration();
     g_assert_true(gtk_widget_get_mapped(menu));
-    gtk_menu_popdown(GTK_MENU(menu));
+    {
+        GtkWidget *label = applet->version_label;
+        const gchar *text = gtk_label_get_text(GTK_LABEL(label));
+        const gchar *link = strstr(text, "Mastertac");
+        PangoRectangle position;
+        GdkEventButton event = { 0 };
+        gint x, y, offset_x, offset_y;
+
+        g_assert_nonnull(link);
+        g_signal_connect(label, "activate-link",
+                         G_CALLBACK(intercept_link_activation), &activated_uri);
+        gdk_window_get_origin(gtk_widget_get_window(label), &x, &y);
+        gtk_label_get_layout_offsets(GTK_LABEL(label), &offset_x, &offset_y);
+        pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(label)), 0,
+                                  &position);
+        event.x_root = x + offset_x + (position.x + position.width / 2) / PANGO_SCALE;
+        event.y_root = y + offset_y + (position.y + position.height / 2) / PANGO_SCALE;
+        g_assert_false(pointer_over_version_link(label, &event));
+        pango_layout_index_to_pos(gtk_label_get_layout(GTK_LABEL(label)),
+                                  (gint) (link - text), &position);
+        event.button = 1;
+        event.x_root = x + offset_x + (position.x + position.width / 2) / PANGO_SCALE;
+        event.y_root = y + offset_y + (position.y + position.height / 2) / PANGO_SCALE;
+        event.type = GDK_BUTTON_PRESS;
+        g_assert_true(menu_button_event(menu, &event, applet));
+        g_assert_null(activated_uri);
+        event.type = GDK_BUTTON_RELEASE;
+        g_assert_true(menu_button_event(menu, &event, applet));
+        g_assert_cmpstr(activated_uri, ==, ORIGINAL_RELEASES_URL);
+        g_free(activated_uri);
+    }
     gtk_widget_destroy(window);
     g_object_unref(applet->button);
     applet_free(applet);
+}
+
+static void
+test_latest_release_tag(void)
+{
+    const gchar *responses[] = {
+        "{\"tag_name\":\"v0.5\",\"name\":\"TuX-Wetter 0.5\"}",
+        "{\"tag_name\":\"1.2.3\"}",
+        "{\"tag_name\":\"v0.6-beta\"}",
+        "{\"tag_name\":null}",
+        "{\"tag_name\":123}",
+        "[]",
+        "invalid"
+    };
+    const gchar *expected[] = { "v0.5", "1.2.3", NULL, NULL, NULL, NULL, NULL };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(responses); i++)
+    {
+        GBytes *bytes = g_bytes_new_static(responses[i], strlen(responses[i]));
+        GError *error = NULL;
+        gchar *tag = latest_release_tag(bytes, &error);
+
+        g_assert_cmpstr(tag, ==, expected[i]);
+        if (expected[i])
+            g_assert_no_error(error);
+        else
+            g_assert_nonnull(error);
+        g_clear_error(&error);
+        g_free(tag);
+        g_bytes_unref(bytes);
+    }
+    g_assert_cmpint(compare_versions("v0.6", APP_VERSION), >, 0);
+    g_assert_cmpint(compare_versions("v0.5", APP_VERSION), ==, 0);
 }
 
 static void
@@ -506,6 +579,7 @@ main(int argc, char **argv)
     g_test_add_func("/preferences/provider-persistence", test_provider_settings);
     g_test_add_func("/popup/version-footer", test_popup_version_footer);
     g_test_add_func("/popup/open", test_popup_open);
+    g_test_add_func("/updates/latest-release-tag", test_latest_release_tag);
     g_test_add_func("/popup/forecast-layout", test_popup_forecast_layout);
     g_test_add_func("/popup/hourly-forecast-visible", test_hourly_forecast_visible);
     g_test_add_func("/popup/forecast-columns-aligned", test_forecast_columns_aligned);

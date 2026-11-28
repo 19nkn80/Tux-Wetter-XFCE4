@@ -14,8 +14,24 @@ for tool in curl tar make; do
 done
 
 if [ -z "$tag" ]; then
-    tag=$(curl -fsSL "https://api.github.com/repos/$repo/tags" |
-        sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' | sort -V | tail -n 1)
+    if ! release_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+        "https://github.com/$repo/releases/latest"); then
+        printf 'Das neueste Release konnte nicht abgerufen werden.\n' >&2
+        exit 1
+    fi
+    case "$release_url" in
+        "https://github.com/$repo/releases/tag/"*)
+            tag=${release_url#"https://github.com/$repo/releases/tag/"}
+            ;;
+        *)
+            printf 'Ungültige Weiterleitung zum neuesten Release: %s\n' "$release_url" >&2
+            exit 1
+            ;;
+    esac
+    if ! printf '%s\n' "$tag" | grep -Eq '^[vV]?[0-9]+(\.[0-9]+)*$'; then
+        printf 'Das neueste Release hat keine gültige Versionsnummer: %s\n' "$tag" >&2
+        exit 1
+    fi
 fi
 case "$tag" in
     ''|*[!A-Za-z0-9._-]*)
@@ -28,8 +44,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 printf 'Lade TuX-Wetter %s …\n' "$tag"
-curl -fsSL "https://github.com/$repo/archive/refs/tags/$tag.tar.gz" |
-    tar -xz -C "$work" --strip-components=1
+curl -fsSL -o "$work/release.tar.gz" \
+    "https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
+tar -xzf "$work/release.tar.gz" -C "$work" --strip-components=1
 
 sh "$work/install-user.sh"
 printf '\nUpdate auf %s abgeschlossen.\n' "$tag"

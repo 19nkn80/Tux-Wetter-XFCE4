@@ -1,4 +1,4 @@
-# TuX-Wetter 0.4 for Xfce 4
+# TuX-Wetter 0.5 for Xfce 4
 
 Native Xfce panel-plugin port of TuX-Wetter, a fork of the
 "Tux-Wetter-1-5" KDE Plasma widget by Mastertac. *About* (panel menu or
@@ -52,10 +52,14 @@ restored from that backup on startup. Updating or reinstalling the plugin does
 not overwrite either settings file.
 
 The arrows beside the place name cycle through saved places and the gear opens
-the preferences. The plugin checks the public GitHub API at most once a day
-for a newer version (no login, can be disabled in preferences) and offers an
+the preferences. Clicking Mastertac in the version credit opens the original
+widget's releases in the browser. The plugin checks the latest published
+GitHub release at most once a day for a higher version number
+(no login, can be disabled in preferences) and offers an
 Update/Cancel dialog; Update runs `update-user.sh` in a terminal, which
 downloads, builds and installs the new version and reloads the panel.
+Republishing the same version is not detected as an update; it can still be
+installed manually with `./update-user.sh`.
 
 This is a native GTK/Xfce UI, not a way to load the Plasma `.plasmoid` in Xfce.
 Some Plasma behavior is still not ported: MET Norway and DWD do not yet provide
