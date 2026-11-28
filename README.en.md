@@ -1,8 +1,9 @@
-# TuX-Wetter 0.3 for Xfce 4
+# TuX-Wetter 0.4 for Xfce 4
 
 Native Xfce panel-plugin port of TuX-Wetter, a fork of the
 "Tux-Wetter-1-5" KDE Plasma widget by Mastertac. *About* (panel menu or
-preferences) shows the version. It uses Open-Meteo without an
+preferences) shows the version, which also appears at the bottom left of the
+weather popup alongside the credit to Mastertac. It uses Open-Meteo without an
 account or API key; there are no paid or key-based provider options.
 The presentation follows the ideas in the
 [TuX-Wetter forum thread](https://forum.linuxguides.de/index.php?thread/17421-tux-wetter-v1-3-neue-version-25-10-26/).

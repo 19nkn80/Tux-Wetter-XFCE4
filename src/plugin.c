@@ -16,7 +16,7 @@
 #include <string.h>
 
 #define APP_NAME "TuX-Wetter"
-#define APP_VERSION "0.3"
+#define APP_VERSION "0.4"
 #define APP_USER_AGENT "TuX-Wetter-Xfce/" APP_VERSION
 #define UPDATE_DEFAULT 15
 #define PLACES_KEY "places"
@@ -2873,6 +2873,8 @@ build_popover(WeatherApplet *applet)
     GtkWidget *icon_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *hours_scroller;
     GtkWidget *scroller;
+    GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *version;
     GtkWidget *menu = gtk_menu_new();
     GtkWidget *item = gtk_menu_item_new();
 
@@ -2999,7 +3001,14 @@ build_popover(WeatherApplet *applet)
 
     applet->source = make_label("Wetterdaten: Open-Meteo.com", "weather-source");
     gtk_widget_set_halign(applet->source, GTK_ALIGN_END);
-    gtk_box_pack_start(GTK_BOX(outer), applet->source, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(footer), applet->source, FALSE, FALSE, 0);
+    version = make_label("TuxWetter " APP_VERSION
+                         " for from TuxWetter KDE Widget from Mastertac",
+                         "weather-source");
+    gtk_widget_set_halign(version, GTK_ALIGN_START);
+    gtk_label_set_line_wrap(GTK_LABEL(version), TRUE);
+    gtk_box_pack_start(GTK_BOX(footer), version, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), footer, FALSE, FALSE, 0);
     apply_theme(applet);
     return applet->popover;
 }

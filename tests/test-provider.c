@@ -45,6 +45,40 @@ test_provider_settings(void)
     }
 }
 
+static void
+test_popup_version_footer(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    GtkWidget *menu;
+    GtkWidget *item;
+    GtkWidget *outer;
+    GtkWidget *footer;
+    GtkWidget *label;
+    GList *children;
+
+    load_settings(applet);
+    menu = build_popover(applet);
+    g_object_ref_sink(menu);
+    children = gtk_container_get_children(GTK_CONTAINER(menu));
+    item = GTK_WIDGET(children->data);
+    g_list_free(children);
+    outer = gtk_bin_get_child(GTK_BIN(item));
+    children = gtk_container_get_children(GTK_CONTAINER(outer));
+    footer = GTK_WIDGET(g_list_last(children)->data);
+    g_list_free(children);
+    children = gtk_container_get_children(GTK_CONTAINER(footer));
+    label = GTK_WIDGET(g_list_last(children)->data);
+    g_assert_true(GTK_IS_LABEL(label));
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(label)), ==,
+                    "TuxWetter " APP_VERSION
+                    " for from TuxWetter KDE Widget from Mastertac");
+    g_assert_cmpint(gtk_widget_get_halign(label), ==, GTK_ALIGN_START);
+    g_list_free(children);
+    gtk_widget_destroy(menu);
+    g_object_unref(menu);
+    applet_free(applet);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -67,6 +101,7 @@ main(int argc, char **argv)
         return 0;
     }
     g_test_add_func("/preferences/provider-persistence", test_provider_settings);
+    g_test_add_func("/popup/version-footer", test_popup_version_footer);
     result = g_test_run();
     subdirectory = g_build_filename(directory, "tux-wetter-xfce", NULL);
     settings = g_build_filename(subdirectory, "settings.ini", NULL);
