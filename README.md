@@ -71,6 +71,9 @@ Rechtsklick auf ein XFCE-Panel → **Panel → Neue Elemente hinzufügen** →
 - **‹ ›** neben dem Ortsnamen schalten durch die gespeicherten Orte.
 - **⚙** öffnet die Einstellungen (alternativ Rechtsklick auf das Widget →
   *Eigenschaften*).
+- Ein Klick auf einen Tag zeigt seinen Tagesverlauf mit Uhrzeit, Wettersymbol
+  und Temperatur in dreistündigen Abständen. Ein erneuter Klick zeigt wieder
+  die nächsten Stunden. In Version 0.4 ersetzt diese Übersicht den Graphen.
 - Unten links im Wetterfenster stehen die Version und der Hinweis auf das
   ursprüngliche KDE-Widget von Mastertac.
 

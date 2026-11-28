@@ -212,8 +212,273 @@ test_popup_forecast_layout(void)
     gtk_widget_get_preferred_height_for_width(
         gtk_widget_get_parent(applet->days_box), 476, &minimum, &natural);
     g_assert_cmpint(natural, >, 0);
-    g_test_message("Popup content height with day chart: minimum %d, natural %d px",
+    g_test_message("Popup content height with day details: minimum %d, natural %d px",
                    minimum, natural);
+    destroy_test_applet(applet);
+}
+
+static void
+test_hourly_forecast_visible(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    GtkWidget *menu;
+    GList *columns;
+    GList *column;
+    guint i;
+
+    load_settings(applet);
+    menu = make_test_popup(applet);
+    gtk_widget_show_all(menu);
+    applet->weather = g_new0(WeatherData, 1);
+    applet->weather->n_hours = 6;
+    applet->weather->n_days = 1;
+    applet->weather->days[0].date = g_strdup("2026-11-28");
+    for (i = 0; i < applet->weather->n_hours; i++)
+    {
+        applet->weather->hours[i].time = g_strdup_printf(
+            "2026-11-28T%02u:00", 12 + i);
+        applet->weather->hours[i].temperature = 10 + i;
+    }
+
+    for (i = 0; i < 2; i++)
+    {
+        applet->selected_day = -1;
+        show_hourly_detail(applet);
+        columns = gtk_container_get_children(GTK_CONTAINER(applet->hours_box));
+        g_assert_cmpuint(g_list_length(columns), ==, 6);
+        for (column = columns; column; column = column->next)
+        {
+            GList *parts = gtk_container_get_children(GTK_CONTAINER(column->data));
+            GList *part;
+            g_assert_true(gtk_widget_get_visible(GTK_WIDGET(column->data)));
+            g_assert_cmpuint(g_list_length(parts), ==, 3);
+            for (part = parts; part; part = part->next)
+                g_assert_true(gtk_widget_get_visible(GTK_WIDGET(part->data)));
+            g_list_free(parts);
+        }
+        g_list_free(columns);
+        applet->selected_day = 0;
+        show_hourly_detail(applet);
+    }
+    destroy_test_applet(applet);
+}
+
+static void
+test_forecast_columns_aligned(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    GtkWidget *window = gtk_offscreen_window_new();
+    GtkWidget *box;
+    GtkWidget *parent;
+    GList *rows;
+    GList *row;
+    gint expected_bar_x = -1;
+    gint expected_bar_width = -1;
+    gint expected_temperature_x = -1;
+    gint expected_probability_x = -1;
+    gint expected_amount_x = -1;
+    guint i;
+    const gchar *probabilities[] = { "5%", "100%", "" };
+    const gchar *amounts[] = { "", "14 mm", "12 cm Schnee" };
+    const WeatherDay days[] = {
+        { .date = "2026-11-28", .minimum = -12, .maximum = -2,
+          .precipitation_probability = 5 },
+        { .date = "2026-11-29", .minimum = 2, .maximum = 10,
+          .precipitation_probability = 100, .precipitation_mm = 14 },
+        { .date = "2026-11-30", .minimum = -1, .maximum = 21,
+          .precipitation_probability = -1, .snowfall_cm = 12 }
+    };
+
+    load_settings(applet);
+    make_test_popup(applet);
+    box = applet->days_box;
+    parent = gtk_widget_get_parent(box);
+    g_object_ref(box);
+    gtk_container_remove(GTK_CONTAINER(parent), box);
+    gtk_container_add(GTK_CONTAINER(window), box);
+    g_object_unref(box);
+    gtk_window_set_default_size(GTK_WINDOW(window), 500, -1);
+    for (i = 0; i < G_N_ELEMENTS(days); i++)
+        append_day(applet, &days[i], i);
+    gtk_widget_show_all(window);
+    while (gtk_events_pending())
+        gtk_main_iteration();
+    rows = gtk_container_get_children(GTK_CONTAINER(box));
+    i = 0;
+    for (row = rows; row; row = row->next)
+    {
+        GtkWidget *row_box = gtk_bin_get_child(GTK_BIN(row->data));
+        GList *children = gtk_container_get_children(GTK_CONTAINER(row_box));
+        GtkWidget *bar = GTK_WIDGET(g_list_nth_data(children, 3));
+        GtkWidget *temperature = GTK_WIDGET(g_list_nth_data(children, 4));
+        GtkWidget *probability = GTK_WIDGET(g_list_nth_data(children, 5));
+        GtkWidget *amount = GTK_WIDGET(g_list_nth_data(children, 6));
+        gint x, y, temp_x, temp_y, probability_x, amount_x;
+
+        g_assert_cmpuint(g_list_length(children), ==, 7);
+        g_assert_true(gtk_widget_translate_coordinates(bar, box, 0, 0, &x, &y));
+        g_assert_true(gtk_widget_translate_coordinates(temperature, box, 0, 0,
+                                                        &temp_x, &temp_y));
+        g_assert_true(gtk_widget_translate_coordinates(probability, box, 0, 0,
+                                                        &probability_x, &temp_y));
+        g_assert_true(gtk_widget_translate_coordinates(amount, box, 0, 0,
+                                                        &amount_x, &temp_y));
+        g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(probability)), ==,
+                        probabilities[i]);
+        g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(amount)), ==, amounts[i]);
+        g_assert_cmpint(probability_x - (temp_x +
+                        gtk_widget_get_allocated_width(temperature)), >=, 9);
+        g_assert_cmpint(amount_x - (probability_x +
+                        gtk_widget_get_allocated_width(probability)), >=, 9);
+        if (expected_bar_x < 0)
+        {
+            expected_bar_x = x;
+            expected_bar_width = gtk_widget_get_allocated_width(bar);
+            expected_temperature_x = temp_x;
+            expected_probability_x = probability_x;
+            expected_amount_x = amount_x;
+        }
+        g_assert_cmpint(x, ==, expected_bar_x);
+        g_assert_cmpint(gtk_widget_get_allocated_width(bar), ==,
+                        expected_bar_width);
+        g_assert_cmpint(temp_x, ==, expected_temperature_x);
+        g_assert_cmpint(probability_x, ==, expected_probability_x);
+        g_assert_cmpint(amount_x, ==, expected_amount_x);
+        g_list_free(children);
+        i++;
+    }
+    g_list_free(rows);
+    gtk_widget_destroy(window);
+    destroy_test_applet(applet);
+}
+
+static void
+test_hourly_columns_aligned(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    GtkWidget *window = gtk_offscreen_window_new();
+    GtkWidget *box;
+    GtkWidget *parent;
+    GList *columns;
+    GList *column;
+    guint i;
+    gint previous_center = -1;
+
+    load_settings(applet);
+    make_test_popup(applet);
+    applet->weather = g_new0(WeatherData, 1);
+    applet->weather->n_hours = 6;
+    applet->selected_day = -1;
+    for (i = 0; i < applet->weather->n_hours; i++)
+    {
+        applet->weather->hours[i].time = g_strdup_printf(
+            "2026-11-28T%02u:00", 12 + i);
+        applet->weather->hours[i].temperature = i == 0 ? -12.0 : (gdouble) i;
+    }
+    box = applet->hours_box;
+    parent = gtk_widget_get_parent(box);
+    g_object_ref(box);
+    gtk_container_remove(GTK_CONTAINER(parent), box);
+    gtk_container_add(GTK_CONTAINER(window), box);
+    g_object_unref(box);
+    gtk_window_set_default_size(GTK_WINDOW(window), 500, -1);
+    show_hourly_detail(applet);
+    gtk_widget_show_all(window);
+    while (gtk_events_pending())
+        gtk_main_iteration();
+    columns = gtk_container_get_children(GTK_CONTAINER(box));
+    g_assert_cmpuint(g_list_length(columns), ==, 6);
+    for (column = columns; column; column = column->next)
+    {
+        GList *parts = gtk_container_get_children(GTK_CONTAINER(column->data));
+        GList *part;
+        gint center = -1;
+        g_assert_cmpuint(g_list_length(parts), ==, 3);
+        for (part = parts; part; part = part->next)
+        {
+            GtkWidget *widget = GTK_WIDGET(part->data);
+            gint x, y;
+            g_assert_true(gtk_widget_translate_coordinates(widget, box, 0, 0,
+                                                            &x, &y));
+            x += gtk_widget_get_allocated_width(widget) / 2;
+            if (center < 0)
+                center = x;
+            g_assert_cmpint(ABS(x - center), <=, 1);
+        }
+        g_assert_cmpint(center, >, previous_center);
+        previous_center = center;
+        g_list_free(parts);
+    }
+    g_list_free(columns);
+    gtk_widget_destroy(window);
+    destroy_test_applet(applet);
+}
+
+static void
+test_day_hourly_details(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    const gchar *temperatures[][3] = {
+        { "-8°C", "9°C", "—" },
+        { "18°F", "48°F", "—" }
+    };
+    const gchar *icons[] = { "weather-clear", "weather-showers", "weather-snow" };
+    const gdouble values[] = { -8, 9, NAN };
+    const gint codes[] = { 0, 61, 71 };
+    GList *columns;
+    guint i, mode;
+
+    load_settings(applet);
+    make_test_popup(applet);
+    applet->weather = g_new0(WeatherData, 1);
+    applet->weather->n_days = 2;
+    applet->weather->days[0].date = g_strdup("2026-11-28");
+    applet->weather->days[1].date = g_strdup("2026-11-29");
+    applet->weather->days[0].n_chart = G_N_ELEMENTS(values);
+    for (i = 0; i < G_N_ELEMENTS(values); i++)
+    {
+        WeatherHour *hour = &applet->weather->days[0].chart[i];
+        hour->time = g_strdup_printf("2026-11-28T%02u:00", 6 + i * 3);
+        hour->temperature = values[i];
+        hour->code = codes[i];
+    }
+
+    applet->selected_day = 0;
+    for (mode = 0; mode < 2; mode++)
+    {
+        applet->fahrenheit = mode == 1;
+        show_hourly_detail(applet);
+        columns = gtk_container_get_children(GTK_CONTAINER(applet->hours_box));
+        g_assert_cmpuint(g_list_length(columns), ==, G_N_ELEMENTS(values));
+        for (i = 0; i < G_N_ELEMENTS(values); i++)
+        {
+            GtkWidget *column = GTK_WIDGET(g_list_nth_data(columns, i));
+            GList *parts = gtk_container_get_children(GTK_CONTAINER(column));
+            const gchar *icon_name;
+            GtkIconSize size;
+            gchar *expected_time = g_strdup_printf("%02u:00", 6 + i * 3);
+
+            g_assert_true(gtk_widget_get_visible(column));
+            g_assert_cmpuint(g_list_length(parts), ==, 3);
+            g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(parts->data)),
+                            ==, expected_time);
+            gtk_image_get_icon_name(GTK_IMAGE(parts->next->data), &icon_name, &size);
+            g_assert_cmpstr(icon_name, ==, icons[i]);
+            g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(parts->next->next->data)),
+                            ==, temperatures[mode][i]);
+            g_free(expected_time);
+            g_list_free(parts);
+        }
+        g_list_free(columns);
+    }
+
+    applet->selected_day = 1;
+    show_hourly_detail(applet);
+    columns = gtk_container_get_children(GTK_CONTAINER(applet->hours_box));
+    g_assert_cmpuint(g_list_length(columns), ==, 1);
+    g_assert_true(GTK_IS_LABEL(columns->data));
+    g_assert_true(gtk_widget_get_visible(GTK_WIDGET(columns->data)));
+    g_list_free(columns);
     destroy_test_applet(applet);
 }
 
@@ -242,6 +507,10 @@ main(int argc, char **argv)
     g_test_add_func("/popup/version-footer", test_popup_version_footer);
     g_test_add_func("/popup/open", test_popup_open);
     g_test_add_func("/popup/forecast-layout", test_popup_forecast_layout);
+    g_test_add_func("/popup/hourly-forecast-visible", test_hourly_forecast_visible);
+    g_test_add_func("/popup/forecast-columns-aligned", test_forecast_columns_aligned);
+    g_test_add_func("/popup/hourly-columns-aligned", test_hourly_columns_aligned);
+    g_test_add_func("/popup/day-hourly-details", test_day_hourly_details);
     result = g_test_run();
     subdirectory = g_build_filename(directory, "tux-wetter-xfce", NULL);
     settings = g_build_filename(subdirectory, "settings.ini", NULL);

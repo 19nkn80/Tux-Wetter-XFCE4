@@ -50,6 +50,7 @@ typedef struct
     GtkWidget *info;
     GtkWidget *days_box;
     GtkWidget *days_title;
+    GtkSizeGroup *day_columns[5];
     GtkWidget *source;
     GtkWidget *status;
     GtkWidget *extras;
@@ -655,116 +656,28 @@ append_hour(WeatherApplet *applet,
 {
     GtkWidget *column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
     GtkWidget *time_label;
+    GtkWidget *temperature_label;
     GtkWidget *icon;
     gchar *time = format_short_time(hour->time);
-    gchar *temperature = format_temperature(applet, hour->temperature);
+    gchar *temperature = isfinite(hour->temperature)
+        ? format_temperature(applet, hour->temperature) : g_strdup("—");
 
     gtk_widget_set_hexpand(column, TRUE);
-    gtk_widget_set_halign(column, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(column, GTK_ALIGN_FILL);
     time_label = make_label(time, "weather-small");
+    temperature_label = make_label(temperature, "weather-value");
     icon = make_icon(weather_icon_name(hour->code, TRUE), 26);
+    gtk_widget_set_halign(time_label, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(temperature_label, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(column), time_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(column), icon, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(column), make_label(temperature, "weather-value"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(column), temperature_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(applet->hours_box), column, TRUE, TRUE, 3);
+    gtk_widget_show_all(column);
 
     g_free(time);
     g_free(temperature);
-}
-
-static gboolean
-draw_day_chart(GtkWidget *widget,
-               cairo_t *cr,
-               gpointer user_data)
-{
-    const WeatherDay *day = user_data;
-    GtkAllocation allocation;
-    gdouble minimum = G_MAXDOUBLE;
-    gdouble maximum = -G_MAXDOUBLE;
-    gdouble left = 28;
-    gdouble right;
-    gdouble top = 14;
-    gdouble bottom;
-    guint i;
-
-    gtk_widget_get_allocation(widget, &allocation);
-    right = allocation.width - 18;
-    bottom = allocation.height - 30;
-    for (i = 0; i < day->n_chart; i++)
-    {
-        minimum = MIN(minimum, day->chart[i].temperature);
-        maximum = MAX(maximum, day->chart[i].temperature);
-    }
-    if (day->n_chart < 2 || !isfinite(minimum) || !isfinite(maximum))
-    {
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.8);
-        cairo_move_to(cr, left, allocation.height / 2.0);
-        cairo_show_text(cr, "Für diesen Tag liegen keine Stundenwerte vor.");
-        return FALSE;
-    }
-    for (i = 0; i < day->n_chart; i++)
-    {
-        if (!isfinite(day->chart[i].temperature))
-        {
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.8);
-            cairo_move_to(cr, left, allocation.height / 2.0);
-            cairo_show_text(cr, "Für diesen Tag fehlen Stundenwerte.");
-            return FALSE;
-        }
-    }
-    if (fabs(maximum - minimum) < 0.1)
-    {
-        maximum += 1;
-        minimum -= 1;
-    }
-
-    cairo_set_line_width(cr, 1);
-    cairo_set_source_rgba(cr, 1, 1, 1, 0.24);
-    for (i = 0; i < 3; i++)
-    {
-        gdouble y = top + (bottom - top) * i / 2.0;
-        cairo_move_to(cr, left, y);
-        cairo_line_to(cr, right, y);
-    }
-    cairo_stroke(cr);
-
-    cairo_set_source_rgb(cr, 1.0, 0.81, 0.38);
-    cairo_set_line_width(cr, 2.5);
-    for (i = 0; i < day->n_chart; i++)
-    {
-        gdouble x = left + (right - left) * i / (day->n_chart - 1);
-        gdouble y = bottom - (day->chart[i].temperature - minimum) /
-                    (maximum - minimum) * (bottom - top);
-        if (i == 0)
-            cairo_move_to(cr, x, y);
-        else
-            cairo_line_to(cr, x, y);
-    }
-    cairo_stroke(cr);
-    for (i = 0; i < day->n_chart; i++)
-    {
-        gdouble x = left + (right - left) * i / (day->n_chart - 1);
-        gdouble y = bottom - (day->chart[i].temperature - minimum) /
-                    (maximum - minimum) * (bottom - top);
-        cairo_arc(cr, x, y, 3.2, 0, 2 * G_PI);
-        cairo_fill(cr);
-    }
-    cairo_set_source_rgba(cr, 1, 1, 1, 0.82);
-    cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL,
-                           CAIRO_FONT_WEIGHT_NORMAL);
-    cairo_set_font_size(cr, 10);
-    for (i = 0; i < day->n_chart; i++)
-    {
-        cairo_text_extents_t extents;
-        gdouble x = left + (right - left) * i / (day->n_chart - 1);
-        gchar *time = format_short_time(day->chart[i].time);
-        cairo_text_extents(cr, time, &extents);
-        cairo_move_to(cr, x - extents.width / 2.0 - extents.x_bearing,
-                      allocation.height - 6);
-        cairo_show_text(cr, time);
-        g_free(time);
-    }
-    return FALSE;
 }
 
 static void
@@ -781,17 +694,20 @@ show_hourly_detail(WeatherApplet *applet)
         gchar *title = g_strdup_printf(
             use_english(applet) ? "Day details · %s" : "Tagesverlauf · %s",
             date);
-        GtkWidget *chart = gtk_drawing_area_new();
-        gtk_widget_set_size_request(chart, 440, 142);
-        gtk_widget_set_hexpand(chart, TRUE);
-        gtk_widget_set_tooltip_text(chart,
-                                    use_english(applet)
-                                    ? "Hourly values from Open-Meteo forecast"
-                                    : "Stundenwerte aus der Open-Meteo-Vorhersage");
-        g_signal_connect(chart, "draw", G_CALLBACK(draw_day_chart), day);
         gtk_label_set_text(GTK_LABEL(applet->hours_title), title);
-        gtk_box_pack_start(GTK_BOX(applet->hours_box), chart, TRUE, TRUE, 0);
-        gtk_widget_show(chart);
+        if (day->n_chart == 0)
+        {
+            GtkWidget *message = make_label(
+                use_english(applet)
+                ? "No hourly data available for this day."
+                : "Für diesen Tag liegen keine Stundenwerte vor.",
+                "weather-small");
+            gtk_box_pack_start(GTK_BOX(applet->hours_box), message, TRUE, TRUE, 0);
+            gtk_widget_show(message);
+        }
+        else
+            for (i = 0; i < day->n_chart; i++)
+                append_hour(applet, &day->chart[i]);
         g_free(title);
         g_free(date);
     }
@@ -829,30 +745,54 @@ append_day(WeatherApplet *applet,
     GtkWidget *event_box = gtk_event_box_new();
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
     GtkWidget *date_label;
+    GtkWidget *min_label;
+    GtkWidget *max_label;
+    GtkWidget *precipitation_label;
+    GtkWidget *amount_label;
     GtkWidget *icon;
     GtkWidget *bar;
     gchar *date = format_short_date(day->date);
     gchar *minimum = format_temperature(applet, day->minimum);
     gchar *maximum = format_temperature(applet, day->maximum);
+    gchar *probability;
+    gchar *amount = NULL;
     gchar *precipitation;
     if (isfinite(day->snowfall_cm) && day->snowfall_cm >= 1)
-        precipitation = day->precipitation_probability >= 0
-            ? g_strdup_printf("%d%% · %.0f cm", day->precipitation_probability,
-                              day->snowfall_cm)
+        amount = day->precipitation_probability >= 0
+            ? g_strdup_printf("%.0f cm", day->snowfall_cm)
             : g_strdup_printf("%.0f cm Schnee", day->snowfall_cm);
     else if (isfinite(day->precipitation_mm) && day->precipitation_mm >= 0.1)
-        precipitation = day->precipitation_probability >= 0
-            ? g_strdup_printf("%d%% · %.0f mm", day->precipitation_probability,
-                              day->precipitation_mm)
-            : g_strdup_printf("%.0f mm", day->precipitation_mm);
+        amount = g_strdup_printf("%.0f mm", day->precipitation_mm);
+    probability = day->precipitation_probability >= 0
+        ? g_strdup_printf("%d%%", day->precipitation_probability)
+        : g_strdup(amount ? "" : "—");
+    if (amount && *probability)
+        precipitation = g_strdup_printf("%s · %s", probability, amount);
     else
-        precipitation = day->precipitation_probability >= 0
-            ? g_strdup_printf("%d%%", day->precipitation_probability)
-            : g_strdup("—");
+        precipitation = g_strdup(amount ? amount : probability);
+    if (!amount)
+        amount = g_strdup("");
 
     gtk_widget_set_hexpand(row, TRUE);
     date_label = make_label(date, "weather-day");
     gtk_widget_set_size_request(date_label, 45, -1);
+    min_label = make_label(minimum, "weather-small");
+    max_label = make_label(maximum, "weather-value");
+    precipitation_label = make_label(probability, "weather-small");
+    amount_label = make_label(amount, "weather-small");
+    gtk_widget_set_halign(min_label, GTK_ALIGN_FILL);
+    gtk_widget_set_halign(max_label, GTK_ALIGN_FILL);
+    gtk_widget_set_halign(precipitation_label, GTK_ALIGN_FILL);
+    gtk_widget_set_halign(amount_label, GTK_ALIGN_FILL);
+    gtk_label_set_xalign(GTK_LABEL(min_label), 1.0);
+    gtk_label_set_xalign(GTK_LABEL(max_label), 1.0);
+    gtk_label_set_xalign(GTK_LABEL(precipitation_label), 1.0);
+    gtk_label_set_xalign(GTK_LABEL(amount_label), 1.0);
+    gtk_size_group_add_widget(applet->day_columns[0], date_label);
+    gtk_size_group_add_widget(applet->day_columns[1], min_label);
+    gtk_size_group_add_widget(applet->day_columns[2], max_label);
+    gtk_size_group_add_widget(applet->day_columns[3], precipitation_label);
+    gtk_size_group_add_widget(applet->day_columns[4], amount_label);
     icon = make_icon(weather_icon_name(day->code, TRUE), 25);
     bar = gtk_level_bar_new_for_interval(0, 65);
     gtk_level_bar_set_value(GTK_LEVEL_BAR(bar),
@@ -862,10 +802,11 @@ append_day(WeatherApplet *applet,
     gtk_widget_set_tooltip_text(bar, precipitation);
     gtk_box_pack_start(GTK_BOX(row), date_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), icon, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), make_label(minimum, "weather-small"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), min_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), bar, TRUE, TRUE, 3);
-    gtk_box_pack_start(GTK_BOX(row), make_label(maximum, "weather-value"), FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), make_label(precipitation, "weather-small"), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), max_label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), precipitation_label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), amount_label, FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(event_box), row);
     g_object_set_data(G_OBJECT(event_box), "day-index",
                       GINT_TO_POINTER((gint) day_index + 1));
@@ -879,6 +820,8 @@ append_day(WeatherApplet *applet,
     g_free(date);
     g_free(minimum);
     g_free(maximum);
+    g_free(probability);
+    g_free(amount);
     g_free(precipitation);
 }
 
@@ -2964,6 +2907,7 @@ build_popover(WeatherApplet *applet)
                                      "weather-day");
     gtk_box_pack_start(GTK_BOX(outer), applet->hours_title, FALSE, FALSE, 0);
     applet->hours_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
+    gtk_box_set_homogeneous(GTK_BOX(applet->hours_box), TRUE);
     gtk_box_pack_start(GTK_BOX(outer), applet->hours_box, FALSE, FALSE, 0);
 
     applet->info = make_label(english ? "Sunrise · UV · Rain" :
@@ -2982,6 +2926,8 @@ build_popover(WeatherApplet *applet)
                                     "7-Tage-Vorschau", "weather-day");
     gtk_box_pack_start(GTK_BOX(outer), applet->days_title, FALSE, FALSE, 0);
     applet->days_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    for (guint i = 0; i < G_N_ELEMENTS(applet->day_columns); i++)
+        applet->day_columns[i] = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
     gtk_box_pack_start(GTK_BOX(outer), applet->days_box, FALSE, FALSE, 0);
 
     applet->source = make_label("Wetterdaten: Open-Meteo.com", "weather-source");
@@ -3978,6 +3924,8 @@ applet_free(gpointer data)
 {
     WeatherApplet *applet = data;
 
+    for (guint i = 0; i < G_N_ELEMENTS(applet->day_columns); i++)
+        g_clear_object(&applet->day_columns[i]);
     if (applet->refresh_source)
         g_source_remove(applet->refresh_source);
     g_clear_object(&applet->session);

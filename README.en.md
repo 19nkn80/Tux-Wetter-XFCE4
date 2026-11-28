@@ -29,8 +29,9 @@ personal settings. If no panel process is running, it avoids the failed
 `xfce4-panel -r` D-Bus restart and asks you to restart the XFCE session.
 
 The widget provides the panel readout, Open-Meteo forecast and geocoding,
-saved places, a six-hour strip, seven-day forecast, clickable daily temperature
-charts, Celsius/Fahrenheit, refresh interval, color themes, and settings to
+saved places, a six-hour strip, seven-day forecast, clickable daily details
+with time, weather icon and temperature at three-hour intervals,
+Celsius/Fahrenheit, refresh interval, color themes, and settings to
 show or hide panel elements and details. MET Norway and DWD/Bright Sky can be
 selected for current conditions; the forecast, UV and sunrise/sunset remain
 from Open-Meteo. Air-quality index and six pollen types come from Open-Meteo;
@@ -38,6 +39,7 @@ moon phase and rise/set come from MET Norway. Public weather warnings are
 queried for Switzerland (MeteoAlarm), Austria (GeoSphere) and Germany (DWD).
 Desktop warning notifications have an adjustable minimum severity. DWD station
 observations are shown when selecting DWD and a nearby reading is recent enough.
+In version 0.4, the daily detail strip replaces the temperature graph.
 
 Automatic IP-based location is optional and disabled by default; enabling it
 sends the public IP-derived location request to GeoJS. Preferences offer
