@@ -3,7 +3,7 @@ set -eu
 
 script="$(pwd)/update-user.sh"
 test_dir=$(mktemp -d)
-trap 'rm -f "$test_dir/curl" "$test_dir/tar" "$test_dir/log" "$test_dir/installed" "$test_dir/output"; rmdir "$test_dir"' EXIT
+trap 'rm -f "$test_dir/curl" "$test_dir/unzip" "$test_dir/log" "$test_dir/installed" "$test_dir/output"; rmdir "$test_dir"' EXIT
 
 cat > "$test_dir/curl" <<'EOF'
 #!/bin/sh
@@ -27,28 +27,34 @@ case "$*" in
         ;;
 esac
 EOF
-cat > "$test_dir/tar" <<'EOF'
+cat > "$test_dir/unzip" <<'EOF'
 #!/bin/sh
+archive=$2
 while [ "$#" -gt 0 ]; do
-    if [ "$1" = "-C" ]; then
+    if [ "$1" = "-d" ]; then
         shift
-        printf '#!/bin/sh\nprintf installed > "$TEST_DIR/installed"\n' > "$1/install-user.sh"
+        case "$(cat "$archive")" in
+            archive) version=${MOCK_VERSION:-0.6} ;;
+            *) exit 1 ;;
+        esac
+        mkdir "$1/xfce4-tux-wetter-$version"
+        printf '#!/bin/sh\nprintf installed > "$TEST_DIR/installed"\n' > "$1/xfce4-tux-wetter-$version/install-user.sh"
         exit 0
     fi
     shift
 done
 exit 1
 EOF
-chmod +x "$test_dir/curl" "$test_dir/tar"
+chmod +x "$test_dir/curl" "$test_dir/unzip"
 TEST_DIR=$test_dir
 PATH="$test_dir:$PATH"
 TMPDIR=$test_dir
-MOCK_RELEASE_URL='https://github.com/19nkn80/Tux-Wetter-XFCE4/releases/tag/v0.5'
+MOCK_RELEASE_URL='https://github.com/19nkn80/Tux-Wetter-XFCE4/releases/tag/v0.6'
 export TEST_DIR PATH TMPDIR MOCK_RELEASE_URL
 
 sh "$script" > "$test_dir/output"
 test -f "$test_dir/installed"
-grep -q 'refs/tags/v0.5.tar.gz' "$test_dir/log"
+grep -q 'releases/download/v0.6/xfce4-tux-wetter-0.6.zip' "$test_dir/log"
 rm -f "$test_dir/installed" "$test_dir/log"
 
 MOCK_RELEASE_URL='https://example.com/releases/tag/v0.5'
@@ -81,9 +87,11 @@ grep -q 'konnte nicht abgerufen werden' "$test_dir/output"
 unset MOCK_LATEST_FAIL
 rm -f "$test_dir/log"
 
+MOCK_VERSION=0.3
+export MOCK_VERSION
 sh "$script" v0.3 > "$test_dir/output"
 test -f "$test_dir/installed"
-grep -q 'refs/tags/v0.3.tar.gz' "$test_dir/log"
+grep -q 'releases/download/v0.3/xfce4-tux-wetter-0.3.zip' "$test_dir/log"
 if grep -q '^latest$' "$test_dir/log"; then
     printf 'Explicit tag unexpectedly requested latest release\n' >&2
     exit 1

@@ -232,6 +232,7 @@ weather_data_parse(const gchar *json,
                           json_array_get_length(codes)));
         gint first = 0;
         const gchar *now = weather->observed_at;
+        JsonArray *daylight = object_array(hourly, "is_day");
 
         if (now)
         {
@@ -260,6 +261,8 @@ weather_data_parse(const gchar *json,
                     ? array_double(rain, i, NAN) : NAN;
             }
             hour->code = array_int(codes, i, -1);
+            hour->is_night = daylight && i < json_array_get_length(daylight) &&
+                array_int(daylight, i, 1) == 0;
             hour->precipitation_probability =
                 probabilities && i < json_array_get_length(probabilities)
                 ? array_int(probabilities, i, -1) : -1;
@@ -305,6 +308,7 @@ weather_data_parse(const gchar *json,
         JsonArray *chart_times = object_array(hourly, "time");
         JsonArray *chart_temperatures = object_array(hourly, "temperature_2m");
         JsonArray *chart_codes = object_array(hourly, "weather_code");
+        JsonArray *chart_daylight = object_array(hourly, "is_day");
         JsonArray *chart_rain = object_array(hourly, "precipitation");
         JsonArray *chart_probability =
             object_array(hourly, "precipitation_probability");
@@ -335,6 +339,9 @@ weather_data_parse(const gchar *json,
                         point->temperature =
                             array_double(chart_temperatures, hour_index, NAN);
                         point->code = array_int(chart_codes, hour_index, -1);
+                        point->is_night = chart_daylight &&
+                            hour_index < json_array_get_length(chart_daylight) &&
+                            array_int(chart_daylight, hour_index, 1) == 0;
                         point->precipitation_mm = chart_rain &&
                             hour_index < json_array_get_length(chart_rain)
                             ? array_double(chart_rain, hour_index, NAN) : NAN;

@@ -15,6 +15,7 @@ typedef struct
     gdouble precipitation_mm;
     gint code;
     gint precipitation_probability;
+    gboolean is_night;
 } WeatherHour;
 
 typedef struct
@@ -67,7 +68,7 @@ typedef struct
     gchar *provider_name;
     WeatherHour hours[6];
     guint n_hours;
-    WeatherDay days[7];
+    WeatherDay days[10];
     guint n_days;
 } WeatherData;
 

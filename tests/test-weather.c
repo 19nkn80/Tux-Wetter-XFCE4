@@ -19,7 +19,8 @@ static const gchar response[] =
     "\"wind_gusts_10m\":10,\"wind_direction_10m\":225,\"precipitation\":0.2},"
     "\"hourly\":{\"time\":[\"2026-11-15T06:00\",\"2026-11-15T09:00\","
     "\"2026-11-15T12:00\"],\"temperature_2m\":[12.5,13.2,14.0],"
-    "\"weather_code\":[61,3,2],\"precipitation_probability\":[40,20,10],"
+    "\"weather_code\":[61,3,2],\"is_day\":[0,1,1],"
+    "\"precipitation_probability\":[40,20,10],"
     "\"precipitation\":[0.2,0.0,0.0],\"wind_gusts_10m\":[10,51,24]},"
     "\"daily\":{\"time\":[\"2026-11-15\",\"2026-11-16\"],"
     "\"weather_code\":[61,3],\"temperature_2m_min\":[8,7],"
@@ -123,13 +124,38 @@ test_parse_forecast(void)
     g_assert_cmpfloat_with_epsilon(weather->temperature, 12.5, 0.001);
     g_assert_cmpint(weather->weather_code, ==, 61);
     g_assert_cmpint(weather->n_hours, ==, 3);
+    g_assert_true(weather->hours[0].is_night);
+    g_assert_false(weather->hours[1].is_night);
     g_assert_cmpint(weather->n_days, ==, 2);
     g_assert_cmpint(weather->days[0].n_chart, ==, 3);
+    g_assert_true(weather->days[0].chart[0].is_night);
     g_assert_cmpfloat_with_epsilon(weather->days[0].chart[1].temperature, 13.2, 0.001);
     g_assert_cmpfloat_with_epsilon(weather->precipitation_probability, 65, 0.001);
     g_assert_cmpfloat_with_epsilon(weather->wind_gusts, 51, 0.001);
     g_assert_cmpfloat_with_epsilon(weather->days[0].precipitation_mm, 2.4, 0.001);
     g_assert_cmpstr(weather->sunrise, ==, "2026-11-15T07:10");
+    weather_data_free(weather);
+}
+
+static void
+test_ten_day_forecast(void)
+{
+    const gchar *json =
+        "{\"current\":{\"temperature_2m\":5},\"hourly\":{},\"daily\":{"
+        "\"time\":[\"2026-12-01\",\"2026-12-02\",\"2026-12-03\",\"2026-12-04\","
+        "\"2026-12-05\",\"2026-12-06\",\"2026-12-07\",\"2026-12-08\","
+        "\"2026-12-09\",\"2026-12-10\"],"
+        "\"temperature_2m_min\":[0,1,2,3,4,5,6,7,8,9],"
+        "\"temperature_2m_max\":[1,2,3,4,5,6,7,8,9,10],"
+        "\"weather_code\":[0,0,0,0,0,0,0,0,0,0]}}";
+    GError *error = NULL;
+    WeatherData *weather = weather_data_parse(json, strlen(json), &error);
+
+    g_assert_no_error(error);
+    g_assert_nonnull(weather);
+    g_assert_cmpuint(weather->n_days, ==, 10);
+    g_assert_cmpstr(weather->days[9].date, ==, "2026-12-10");
+    g_assert_cmpfloat(weather->days[9].maximum, ==, 10);
     weather_data_free(weather);
 }
 
@@ -192,6 +218,7 @@ main(int argc,
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/weather/parse-forecast", test_parse_forecast);
+    g_test_add_func("/weather/ten-day-forecast", test_ten_day_forecast);
     g_test_add_func("/weather/metno-current", test_metno_current_conditions);
     g_test_add_func("/weather/brightsky-current", test_brightsky_current_conditions);
     g_test_add_func("/weather/brightsky-stale-measurement",

@@ -6,7 +6,7 @@ set -eu
 repo="19nkn80/Tux-Wetter-XFCE4"
 tag=${1:-}
 
-for tool in curl tar make; do
+for tool in curl unzip make; do
     command -v "$tool" >/dev/null 2>&1 || {
         printf 'Es fehlt das Programm "%s". Siehe README.md (Abhängigkeiten).\n' "$tool"
         exit 1
@@ -33,20 +33,20 @@ if [ -z "$tag" ]; then
         exit 1
     fi
 fi
-case "$tag" in
-    ''|*[!A-Za-z0-9._-]*)
-        printf 'Keine gültige Version gefunden.\n'
-        exit 1
-        ;;
-esac
+if ! printf '%s\n' "$tag" | grep -Eq '^[vV]?[0-9]+(\.[0-9]+)*$'; then
+    printf 'Keine gültige Version gefunden: %s\n' "$tag" >&2
+    exit 1
+fi
+version=${tag#v}
+version=${version#V}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 printf 'Lade TuX-Wetter %s …\n' "$tag"
-curl -fsSL -o "$work/release.tar.gz" \
-    "https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
-tar -xzf "$work/release.tar.gz" -C "$work" --strip-components=1
+curl -fsSL -o "$work/release.zip" \
+    "https://github.com/$repo/releases/download/$tag/xfce4-tux-wetter-$version.zip"
+unzip -q "$work/release.zip" -d "$work"
 
-sh "$work/install-user.sh"
+sh "$work/xfce4-tux-wetter-$version/install-user.sh"
 printf '\nUpdate auf %s abgeschlossen.\n' "$tag"

@@ -225,8 +225,8 @@ test_latest_release_tag(void)
         g_free(tag);
         g_bytes_unref(bytes);
     }
-    g_assert_cmpint(compare_versions("v0.6", APP_VERSION), >, 0);
-    g_assert_cmpint(compare_versions("v0.5", APP_VERSION), ==, 0);
+    g_assert_cmpint(compare_versions("v0.7", APP_VERSION), >, 0);
+    g_assert_cmpint(compare_versions("v0.6", APP_VERSION), ==, 0);
 }
 
 static void
@@ -243,14 +243,15 @@ test_popup_forecast_layout(void)
     g_assert_true(GTK_IS_MENU(menu));
     g_assert_false(contains_scrolled_window(menu));
     applet->weather = g_new0(WeatherData, 1);
-    applet->weather->n_days = 7;
+    applet->weather->n_days = 10;
+    applet->forecast_days = 10;
     applet->selected_day = -1;
     for (i = 0; i < 6; i++)
     {
         WeatherHour hour = { .time = "2026-11-28T12:00", .temperature = 10 };
         append_hour(applet, &hour);
     }
-    for (i = 0; i < 7; i++)
+    for (i = 0; i < 10; i++)
     {
         WeatherDay *day = &applet->weather->days[i];
         day->date = g_strdup("2026-11-28");
@@ -278,14 +279,14 @@ test_popup_forecast_layout(void)
     g_assert_true(GTK_IS_BOX(gtk_widget_get_parent(applet->hours_box)));
     g_assert_true(GTK_IS_BOX(gtk_widget_get_parent(applet->days_box)));
     rows = gtk_container_get_children(GTK_CONTAINER(applet->days_box));
-    g_assert_cmpuint(g_list_length(rows), ==, 7);
+    g_assert_cmpuint(g_list_length(rows), ==, 10);
     select_day(GTK_WIDGET(rows->data), NULL, applet);
     g_assert_cmpint(applet->selected_day, ==, 0);
     g_list_free(rows);
     gtk_widget_get_preferred_height_for_width(
         gtk_widget_get_parent(applet->days_box), 476, &minimum, &natural);
     g_assert_cmpint(natural, >, 0);
-    g_test_message("Popup content height with day details: minimum %d, natural %d px",
+    g_test_message("Popup content height with ten days: minimum %d, natural %d px",
                    minimum, natural);
     destroy_test_applet(applet);
 }
@@ -337,6 +338,57 @@ test_hourly_forecast_visible(void)
 }
 
 static void
+test_forecast_day_count(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    guint i, count;
+
+    load_settings(applet);
+    make_test_popup(applet);
+    applet->weather = g_new0(WeatherData, 1);
+    applet->weather->n_days = 10;
+    for (i = 0; i < 10; i++)
+    {
+        applet->weather->days[i].date = g_strdup_printf("2026-12-%02u", i + 1);
+        applet->weather->days[i].minimum = (gdouble) i - 5;
+        applet->weather->days[i].maximum = (gdouble) i + 2;
+    }
+    for (count = 5; count <= 10; count++)
+    {
+        GList *rows;
+        applet->forecast_days = count;
+        show_day_forecast(applet);
+        rows = gtk_container_get_children(GTK_CONTAINER(applet->days_box));
+        g_assert_cmpuint(g_list_length(rows), ==, count);
+        {
+            GtkWidget *row = gtk_bin_get_child(GTK_BIN(rows->data));
+            GList *children = gtk_container_get_children(GTK_CONTAINER(row));
+            GtkWidget *bar = GTK_WIDGET(g_list_nth_data(children, 5));
+            const gdouble *range = g_object_get_data(G_OBJECT(bar), "temperature-range");
+            g_assert_cmpfloat(range[0], ==, -5);
+            g_assert_cmpfloat(range[1], ==, 2);
+            g_assert_cmpfloat(range[2], ==, -5);
+            g_assert_cmpfloat(range[3], ==, (gdouble) count + 1);
+            g_list_free(children);
+        }
+        g_list_free(rows);
+    }
+    applet->selected_day = 9;
+    applet->forecast_days = 5;
+    show_day_forecast(applet);
+    g_assert_cmpint(applet->selected_day, ==, -1);
+    applet->forecast_days = 10;
+    save_settings(applet);
+    destroy_test_applet(applet);
+    applet = g_new0(WeatherApplet, 1);
+    load_settings(applet);
+    g_assert_cmpuint(applet->forecast_days, ==, 10);
+    applet->forecast_days = 7;
+    save_settings(applet);
+    applet_free(applet);
+}
+
+static void
 test_forecast_columns_aligned(void)
 {
     WeatherApplet *applet = g_new0(WeatherApplet, 1);
@@ -382,10 +434,10 @@ test_forecast_columns_aligned(void)
     {
         GtkWidget *row_box = gtk_bin_get_child(GTK_BIN(row->data));
         GList *children = gtk_container_get_children(GTK_CONTAINER(row_box));
-        GtkWidget *bar = GTK_WIDGET(g_list_nth_data(children, 3));
-        GtkWidget *temperature = GTK_WIDGET(g_list_nth_data(children, 4));
-        GtkWidget *probability = GTK_WIDGET(g_list_nth_data(children, 5));
-        GtkWidget *amount = GTK_WIDGET(g_list_nth_data(children, 6));
+        GtkWidget *probability = GTK_WIDGET(g_list_nth_data(children, 2));
+        GtkWidget *amount = GTK_WIDGET(g_list_nth_data(children, 3));
+        GtkWidget *bar = GTK_WIDGET(g_list_nth_data(children, 5));
+        GtkWidget *temperature = GTK_WIDGET(g_list_nth_data(children, 6));
         gint x, y, temp_x, temp_y, probability_x, amount_x;
 
         g_assert_cmpuint(g_list_length(children), ==, 7);
@@ -399,8 +451,7 @@ test_forecast_columns_aligned(void)
         g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(probability)), ==,
                         probabilities[i]);
         g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(amount)), ==, amounts[i]);
-        g_assert_cmpint(probability_x - (temp_x +
-                        gtk_widget_get_allocated_width(temperature)), >=, 9);
+        g_assert_cmpint(probability_x, <, x);
         g_assert_cmpint(amount_x - (probability_x +
                         gtk_widget_get_allocated_width(probability)), >=, 9);
         if (expected_bar_x < 0)
@@ -583,6 +634,7 @@ main(int argc, char **argv)
     g_test_add_func("/popup/forecast-layout", test_popup_forecast_layout);
     g_test_add_func("/popup/hourly-forecast-visible", test_hourly_forecast_visible);
     g_test_add_func("/popup/forecast-columns-aligned", test_forecast_columns_aligned);
+    g_test_add_func("/popup/forecast-day-count", test_forecast_day_count);
     g_test_add_func("/popup/hourly-columns-aligned", test_hourly_columns_aligned);
     g_test_add_func("/popup/day-hourly-details", test_day_hourly_details);
     result = g_test_run();

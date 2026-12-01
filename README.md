@@ -1,4 +1,4 @@
-# TuX-Wetter XFCE 0.5 — Schnellinstallation
+# TuX-Wetter XFCE 0.6 — Schnellinstallation
 
 Diese Anleitung installiert das Plugin für den aktuellen Benutzer. Das Wetter
 wird über kostenlose, öffentliche Dienste geladen; ein API-Schlüssel ist nicht
@@ -17,20 +17,20 @@ angezeigt.
 ### Arch Linux / Manjaro
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf xfce4-panel gtk3 libsoup3 json-glib
+sudo pacman -S --needed base-devel pkgconf xfce4-panel gtk3 libsoup3 json-glib unzip
 ```
 
 ### Debian / Ubuntu / Linux Mint
 
 ```sh
 sudo apt update
-sudo apt install build-essential pkg-config xfce4-panel libxfce4panel-2.0-dev libgtk-3-dev libsoup-3.0-dev libjson-glib-dev
+sudo apt install build-essential pkg-config xfce4-panel libxfce4panel-2.0-dev libgtk-3-dev libsoup-3.0-dev libjson-glib-dev unzip
 ```
 
 ### Fedora
 
 ```sh
-sudo dnf install gcc make pkgconf-pkg-config xfce4-panel-devel gtk3-devel libsoup3-devel json-glib-devel
+sudo dnf install gcc make pkgconf-pkg-config xfce4-panel-devel gtk3-devel libsoup3-devel json-glib-devel unzip
 ```
 
 Für optionale Desktop-Benachrichtigungen bei Warnungen zusätzlich installieren:
@@ -41,10 +41,10 @@ Für optionale Desktop-Benachrichtigungen bei Warnungen zusätzlich installieren
 
 ## 2. Paket entpacken
 
-Lade das [Installationspaket xfce4-tux-wetter-0.5.zip](https://github.com/19nkn80/Tux-Wetter-XFCE4/raw/refs/heads/main/xfce4-tux-wetter-0.5.zip)
+Lade das [Installationspaket xfce4-tux-wetter-0.6.zip](https://github.com/19nkn80/Tux-Wetter-XFCE4/raw/refs/heads/main/xfce4-tux-wetter-0.6.zip)
 herunter. Wechsle im Dateimanager in den Ordner mit der ZIP-Datei, klicke
 sie mit der rechten Maustaste an und wähle **Hier entpacken**. Öffne
-anschließend den entpackten Ordner `xfce4-tux-wetter-0.5` und dort ein Terminal.
+anschließend den entpackten Ordner `xfce4-tux-wetter-0.6` und dort ein Terminal.
 
 Wenn du das Repository bereits geklont hast, kannst du stattdessen direkt
 in dessen Ordner ein Terminal öffnen und mit Schritt 3 fortfahren.
@@ -71,6 +71,8 @@ Rechtsklick auf ein XFCE-Panel → **Panel → Neue Elemente hinzufügen** →
 - **‹ ›** neben dem Ortsnamen schalten durch die gespeicherten Orte.
 - **⚙** öffnet die Einstellungen (alternativ Rechtsklick auf das Widget →
   *Eigenschaften*).
+- In den Einstellungen lässt sich auswählen, ob fünf bis zehn Tage in der
+  Tagesvorschau angezeigt werden. Die Auswahl bleibt gespeichert.
 - Ein Klick auf einen Tag zeigt seinen Tagesverlauf mit Uhrzeit, Wettersymbol
   und Temperatur in dreistündigen Abständen. Ein erneuter Klick zeigt wieder
   die nächsten Stunden. In Version 0.4 ersetzt diese Übersicht den Graphen.
@@ -80,12 +82,13 @@ Rechtsklick auf ein XFCE-Panel → **Panel → Neue Elemente hinzufügen** →
 
 ## Updates
 
-Das Plugin prüft höchstens einmal täglich über das neueste veröffentlichte
+Das Plugin prüft bei jedem Start über das neueste veröffentlichte
 GitHub-Release (ohne Anmeldung), ob es eine höhere Versionsnummer gibt.
 Ist das der Fall, erscheint
 ein Fenster mit **Updaten** / **Abbrechen**. *Updaten* öffnet ein Terminal und
-führt `update-user.sh` aus: Es lädt die neue Version von GitHub, baut sie,
-installiert sie und lädt das Panel neu (benötigt `curl`, `tar` und `make`).
+führt `update-user.sh` aus: Es lädt die ZIP-Datei des Releases von GitHub,
+baut und installiert sie und lädt das Panel neu (benötigt `curl`, `unzip`
+und `make`).
 Manuell geht das mit `./update-user.sh` im entpackten Ordner. Die Prüfung lässt
 sich in den Einstellungen abschalten oder per Button sofort starten.
 Ein erneut veröffentlichtes Release mit derselben Versionsnummer wird nicht

@@ -1,4 +1,4 @@
-# TuX-Wetter 0.5 for Xfce 4
+# TuX-Wetter 0.6 for Xfce 4
 
 Native Xfce panel-plugin port of TuX-Wetter, a fork of the
 "Tux-Wetter-1-5" KDE Plasma widget by Mastertac. *About* (panel menu or
@@ -29,7 +29,7 @@ personal settings. If no panel process is running, it avoids the failed
 `xfce4-panel -r` D-Bus restart and asks you to restart the XFCE session.
 
 The widget provides the panel readout, Open-Meteo forecast and geocoding,
-saved places, a six-hour strip, seven-day forecast, clickable daily details
+saved places, a six-hour strip, a configurable five- to ten-day forecast, clickable daily details
 with time, weather icon and temperature at three-hour intervals,
 Celsius/Fahrenheit, refresh interval, color themes, and settings to
 show or hide panel elements and details. MET Norway and DWD/Bright Sky can be
@@ -54,10 +54,11 @@ not overwrite either settings file.
 The arrows beside the place name cycle through saved places and the gear opens
 the preferences. Clicking Mastertac in the version credit opens the original
 widget's releases in the browser. The plugin checks the latest published
-GitHub release at most once a day for a higher version number
+GitHub release at every startup for a higher version number
 (no login, can be disabled in preferences) and offers an
 Update/Cancel dialog; Update runs `update-user.sh` in a terminal, which
-downloads, builds and installs the new version and reloads the panel.
+downloads the release ZIP, builds and installs the new version and reloads
+the panel. The update script requires `curl`, `unzip` and `make`.
 Republishing the same version is not detected as an update; it can still be
 installed manually with `./update-user.sh`.
 

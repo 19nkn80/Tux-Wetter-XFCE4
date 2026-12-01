@@ -16,14 +16,13 @@
 #include <string.h>
 
 #define APP_NAME "TuX-Wetter"
-#define APP_VERSION "0.5"
+#define APP_VERSION "0.6"
 #define APP_USER_AGENT "TuX-Wetter-Xfce/" APP_VERSION
 #define UPDATE_DEFAULT 15
 #define PLACES_KEY "places"
 #define RELEASES_PAGE "https://github.com/19nkn80/Tux-Wetter-XFCE4/releases"
 #define LATEST_RELEASE_URL "https://api.github.com/repos/19nkn80/Tux-Wetter-XFCE4/releases/latest"
 #define ORIGINAL_RELEASES_URL "https://github.com/Mastertac2000/tux-wetter/releases"
-#define UPDATE_INTERVAL_SECONDS (24 * 60 * 60)
 
 typedef struct
 {
@@ -76,6 +75,7 @@ typedef struct
     guint place_index;
     gint selected_day;
     guint refresh_minutes;
+    guint forecast_days;
     guint request_serial;
     guint refresh_source;
     guint animation_source;
@@ -226,6 +226,7 @@ load_settings(WeatherApplet *applet)
     applet->settings = g_key_file_new();
     applet->places = g_ptr_array_new_with_free_func(place_free);
     applet->refresh_minutes = UPDATE_DEFAULT;
+    applet->forecast_days = 7;
     applet->theme = g_strdup("violett");
     applet->provider = g_strdup("openmeteo");
     applet->language = g_strdup("auto");
@@ -301,6 +302,16 @@ load_settings(WeatherApplet *applet)
                                "show-forecast", NULL))
             applet->show_forecast = g_key_file_get_boolean(
                 applet->settings, "display", "show-forecast", NULL);
+        if (g_key_file_has_key(applet->settings, "display",
+                               "forecast-days", NULL))
+        {
+            gint days = g_key_file_get_integer(applet->settings, "display",
+                                               "forecast-days", NULL);
+            if (days >= 5 && days <= 10)
+                applet->forecast_days = (guint) days;
+            else
+                g_warning("%s: invalid forecast-days setting: %d", APP_NAME, days);
+        }
         if (g_key_file_has_key(applet->settings, "display",
                                "show-air-quality", NULL))
             applet->show_air_quality = g_key_file_get_boolean(
@@ -471,6 +482,8 @@ save_settings(WeatherApplet *applet)
                            applet->fahrenheit);
     g_key_file_set_integer(applet->settings, "display", "refresh-minutes",
                            (gint) applet->refresh_minutes);
+    g_key_file_set_integer(applet->settings, "display", "forecast-days",
+                           (gint) applet->forecast_days);
     g_key_file_set_string(applet->settings, "display", "theme", applet->theme);
     g_key_file_set_string(applet->settings, "provider", "weather-source",
                           applet->provider);
@@ -668,7 +681,7 @@ append_hour(WeatherApplet *applet,
     gtk_widget_set_halign(column, GTK_ALIGN_FILL);
     time_label = make_label(time, "weather-small");
     temperature_label = make_label(temperature, "weather-value");
-    icon = make_icon(weather_icon_name(hour->code, TRUE), 26);
+    icon = make_icon(weather_icon_name(hour->code, !hour->is_night), 32);
     gtk_widget_set_halign(time_label, GTK_ALIGN_CENTER);
     gtk_widget_set_halign(temperature_label, GTK_ALIGN_CENTER);
     gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
@@ -739,6 +752,36 @@ select_day(GtkWidget *widget,
     return TRUE;
 }
 
+static gboolean
+draw_temperature_range(GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+    const gdouble *values = user_data;
+    gdouble width = gtk_widget_get_allocated_width(widget);
+    gdouble y = gtk_widget_get_allocated_height(widget) / 2.0;
+    gdouble range = values[3] - values[2];
+    cairo_pattern_t *gradient;
+
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_width(cr, 6);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.22);
+    cairo_move_to(cr, 4, y);
+    cairo_line_to(cr, width - 4, y);
+    cairo_stroke(cr);
+    if (!isfinite(values[0]) || !isfinite(values[1]) || range <= 0 || width <= 8)
+        return FALSE;
+    gradient = cairo_pattern_create_linear(
+        4 + (width - 8) * (values[0] - values[2]) / range, 0,
+        4 + (width - 8) * (values[1] - values[2]) / range + 1, 0);
+    cairo_pattern_add_color_stop_rgb(gradient, 0, 0.35, 0.75, 0.95);
+    cairo_pattern_add_color_stop_rgb(gradient, 1, 1.0, 0.74, 0.38);
+    cairo_set_source(cr, gradient);
+    cairo_move_to(cr, 4 + (width - 8) * (values[0] - values[2]) / range, y);
+    cairo_line_to(cr, 4 + (width - 8) * (values[1] - values[2]) / range, y);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(gradient);
+    return FALSE;
+}
+
 static void
 append_day(WeatherApplet *applet,
            const WeatherDay *day,
@@ -754,11 +797,15 @@ append_day(WeatherApplet *applet,
     GtkWidget *icon;
     GtkWidget *bar;
     gchar *date = format_short_date(day->date);
-    gchar *minimum = format_temperature(applet, day->minimum);
-    gchar *maximum = format_temperature(applet, day->maximum);
+    gchar *minimum = isfinite(day->minimum)
+        ? format_temperature(applet, day->minimum) : g_strdup("—");
+    gchar *maximum = isfinite(day->maximum)
+        ? format_temperature(applet, day->maximum) : g_strdup("—");
     gchar *probability;
     gchar *amount = NULL;
     gchar *precipitation;
+    gdouble *range = g_new(gdouble, 4);
+    guint i;
     if (isfinite(day->snowfall_cm) && day->snowfall_cm >= 1)
         amount = day->precipitation_probability >= 0
             ? g_strdup_printf("%.0f cm", day->snowfall_cm)
@@ -795,20 +842,38 @@ append_day(WeatherApplet *applet,
     gtk_size_group_add_widget(applet->day_columns[2], max_label);
     gtk_size_group_add_widget(applet->day_columns[3], precipitation_label);
     gtk_size_group_add_widget(applet->day_columns[4], amount_label);
-    icon = make_icon(weather_icon_name(day->code, TRUE), 25);
-    bar = gtk_level_bar_new_for_interval(0, 65);
-    gtk_level_bar_set_value(GTK_LEVEL_BAR(bar),
-                            (day->minimum + day->maximum) / 2.0 + 20.0);
+    icon = make_icon(weather_icon_name(day->code, TRUE), 28);
+    range[0] = day->minimum;
+    range[1] = day->maximum;
+    range[2] = isfinite(day->minimum) ? day->minimum : G_MAXDOUBLE;
+    range[3] = isfinite(day->maximum) ? day->maximum : -G_MAXDOUBLE;
+    if (applet->weather)
+        for (i = 0; i < MIN(applet->weather->n_days, applet->forecast_days); i++)
+        {
+            const WeatherDay *other = &applet->weather->days[i];
+            if (isfinite(other->minimum))
+                range[2] = MIN(range[2], other->minimum);
+            if (isfinite(other->maximum))
+                range[3] = MAX(range[3], other->maximum);
+        }
+    if (range[3] - range[2] < 0.1)
+    {
+        range[2] -= 0.5;
+        range[3] += 0.5;
+    }
+    bar = gtk_drawing_area_new();
+    g_signal_connect(bar, "draw", G_CALLBACK(draw_temperature_range), range);
+    g_object_set_data_full(G_OBJECT(bar), "temperature-range", range, g_free);
     gtk_widget_set_hexpand(bar, TRUE);
     gtk_widget_set_size_request(bar, 84, 9);
     gtk_widget_set_tooltip_text(bar, precipitation);
     gtk_box_pack_start(GTK_BOX(row), date_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), icon, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), precipitation_label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), amount_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), min_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), bar, TRUE, TRUE, 3);
     gtk_box_pack_start(GTK_BOX(row), max_label, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), precipitation_label, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), amount_label, FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(event_box), row);
     g_object_set_data(G_OBJECT(event_box), "day-index",
                       GINT_TO_POINTER((gint) day_index + 1));
@@ -825,6 +890,23 @@ append_day(WeatherApplet *applet,
     g_free(probability);
     g_free(amount);
     g_free(precipitation);
+}
+
+static void
+show_day_forecast(WeatherApplet *applet)
+{
+    guint i;
+    gchar *title = g_strdup_printf(use_english(applet) ? "%u-day forecast" :
+                                   "%u-Tage-Vorschau", applet->forecast_days);
+
+    gtk_label_set_text(GTK_LABEL(applet->days_title), title);
+    g_free(title);
+    if (applet->selected_day >= (gint) MIN(applet->weather->n_days, applet->forecast_days))
+        applet->selected_day = -1;
+    show_hourly_detail(applet);
+    clear_box(applet->days_box);
+    for (i = 0; i < MIN(applet->weather->n_days, applet->forecast_days); i++)
+        append_day(applet, &applet->weather->days[i], i);
 }
 
 static void
@@ -918,7 +1000,6 @@ update_display(WeatherApplet *applet)
     gchar *warning_text = NULL;
     gboolean english;
     gboolean pollen_added = FALSE;
-    guint i;
 
     if (applet->places->len == 0 || !applet->weather)
         return;
@@ -951,8 +1032,6 @@ update_display(WeatherApplet *applet)
                           applet->weather->humidity)
         : g_strdup(english ? "Humidity —" : "Feuchte —");
     gtk_label_set_text(GTK_LABEL(applet->temperature), temperature);
-    gtk_label_set_text(GTK_LABEL(applet->days_title),
-                       english ? "7-day forecast" : "7-Tage-Vorschau");
     gtk_label_set_text(GTK_LABEL(applet->summary), english
         ? weather_description_english(applet->weather->weather_code,
                                       applet->weather->is_day)
@@ -1076,12 +1155,7 @@ update_display(WeatherApplet *applet)
                        warning_text ? warning_text : "");
     gtk_widget_set_visible(applet->warning, warning_text != NULL);
 
-    if (applet->selected_day >= (gint) applet->weather->n_days)
-        applet->selected_day = -1;
-    show_hourly_detail(applet);
-    clear_box(applet->days_box);
-    for (i = 0; i < applet->weather->n_days; i++)
-        append_day(applet, &applet->weather->days[i], i);
+    show_day_forecast(applet);
 
     uv = isfinite(applet->weather->uv_index)
         ? g_strdup_printf("UV %.0f", applet->weather->uv_index)
@@ -1995,7 +2069,7 @@ apply_theme(WeatherApplet *applet)
         const gchar *top;
         const gchar *bottom;
     } themes[] = {
-        { "violett", "rgba(56,48,106,0.94)", "rgba(38,31,80,0.94)" },
+        { "violett", "rgba(103,64,112,0.96)", "rgba(47,39,132,0.96)" },
         { "blau", "rgba(24,94,145,0.94)", "rgba(18,58,112,0.94)" },
         { "petrol", "rgba(8,124,131,0.94)", "rgba(7,86,94,0.94)" },
         { "gruen", "rgba(56,128,77,0.94)", "rgba(36,93,59,0.94)" },
@@ -2029,7 +2103,8 @@ apply_theme(WeatherApplet *applet)
         "menu#tux-wetter-popup > menuitem { padding: 0; margin: 0; background: none; border: 0; }"
         "menu#tux-wetter-popup label { color: #ffffff; }"
         "menu#tux-wetter-popup .weather-title, menu#tux-wetter-popup button.weather-title label { font-size: 24pt; font-weight: 600; }"
-        "menu#tux-wetter-popup .weather-temperature { font-size: 34pt; font-weight: 300; }"
+        "menu#tux-wetter-popup .weather-temperature { font-size: 42pt; font-weight: 300; }"
+        "menu#tux-wetter-popup .weather-summary { font-size: 15pt; font-weight: 600; }"
         "menu#tux-wetter-popup .weather-value { font-weight: 600; }"
         "menu#tux-wetter-popup .weather-small { opacity: 0.82; font-size: 9pt; }"
         "menu#tux-wetter-popup .weather-day { font-weight: 600; }"
@@ -2178,6 +2253,7 @@ preferences_changed(GtkWidget *widget,
                                                      "panel-temperature");
     GtkWidget *details = g_object_get_data(G_OBJECT(dialog), "details");
     GtkWidget *forecast = g_object_get_data(G_OBJECT(dialog), "forecast");
+    GtkWidget *forecast_days = g_object_get_data(G_OBJECT(dialog), "forecast-days");
     GtkWidget *saved_places = g_object_get_data(G_OBJECT(dialog),
                                                 "saved-places");
     GtkWidget *provider = g_object_get_data(G_OBJECT(dialog), "provider");
@@ -2214,6 +2290,8 @@ preferences_changed(GtkWidget *widget,
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(details));
     applet->show_forecast =
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(forecast));
+    applet->forecast_days = (guint) gtk_spin_button_get_value_as_int(
+        GTK_SPIN_BUTTON(forecast_days));
     applet->show_air_quality =
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(air_quality));
     applet->show_moon =
@@ -2330,9 +2408,9 @@ fetch_weather(WeatherApplet *applet)
         "latitude=%s&longitude=%s&current=temperature_2m,relative_humidity_2m,"
         "apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,"
         "wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,weather_code,"
-        "wind_gusts_10m,precipitation,precipitation_probability&daily=weather_code,temperature_2m_max,"
+        "wind_gusts_10m,precipitation,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,"
         "temperature_2m_min,precipitation_probability_max,precipitation_sum,"
-        "snowfall_sum,sunrise,sunset,uv_index_max&timezone=auto&forecast_days=7",
+        "snowfall_sum,sunrise,sunset,uv_index_max&timezone=auto&forecast_days=10",
         latitude, longitude);
     g_free(latitude);
     g_free(longitude);
@@ -2439,7 +2517,9 @@ static void
 start_update(WeatherApplet *applet)
 {
     static const gchar script[] =
-        "curl -fsSL \"https://raw.githubusercontent.com/19nkn80/Tux-Wetter-XFCE4/$1/update-user.sh\" | sh -s -- \"$1\"; "
+        "file=$(mktemp) || exit 1; trap 'rm -f \"$file\"' EXIT; "
+        "if curl -fsSL -o \"$file\" \"https://raw.githubusercontent.com/19nkn80/Tux-Wetter-XFCE4/$1/update-user.sh\" && "
+        "sh \"$file\" \"$1\"; then :; else printf '\\nUpdate fehlgeschlagen.\\n'; fi; "
         "printf '\\nZum Schließen Enter drücken …'; read -r _";
     const gchar *terminals[] = { "xfce4-terminal", "x-terminal-emulator", "xterm" };
     guint i;
@@ -2677,9 +2757,7 @@ check_for_updates(WeatherApplet *applet,
 
     if (!manual)
     {
-        gint64 now = g_get_real_time() / G_USEC_PER_SEC;
-        if (!applet->update_check_enabled ||
-            now - applet->last_update_check < UPDATE_INTERVAL_SECONDS)
+        if (!applet->update_check_enabled)
             return;
     }
     message = soup_message_new("GET", LATEST_RELEASE_URL);
@@ -2878,7 +2956,6 @@ build_popover(WeatherApplet *applet)
     GtkWidget *settings = gtk_button_new_with_label("⚙");
     GtkWidget *current = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
     GtkWidget *current_text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
-    GtkWidget *current_top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     GtkWidget *icon_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *version;
@@ -2942,25 +3019,23 @@ build_popover(WeatherApplet *applet)
     gtk_box_pack_start(GTK_BOX(icon_box), applet->current_image, FALSE, FALSE, 0);
     applet->temperature = make_label("--", "weather-temperature");
     applet->summary = make_label(english ? "Loading weather" :
-                                 "Wetterdaten werden geladen", "weather-value");
+                                 "Wetterdaten werden geladen", "weather-summary");
     gtk_label_set_line_wrap(GTK_LABEL(applet->summary), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(applet->summary), 22);
     applet->details = make_label("", "weather-small");
     gtk_label_set_line_wrap(GTK_LABEL(applet->details), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(applet->details), 38);
-    gtk_box_pack_start(GTK_BOX(current_top), applet->temperature, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(current_top), applet->summary, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(current_text), current_top, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(current_text), applet->summary, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(current_text), applet->details, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(current), icon_box, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(current), applet->temperature, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(current), current_text, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(outer), current, FALSE, FALSE, 0);
 
     applet->warning = make_label("", "weather-warning");
     gtk_label_set_line_wrap(GTK_LABEL(applet->warning), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(applet->warning), 38);
-    gtk_widget_set_halign(applet->warning, GTK_ALIGN_CENTER);
-    gtk_box_pack_start(GTK_BOX(outer), applet->warning, FALSE, FALSE, 0);
+    gtk_widget_set_halign(applet->warning, GTK_ALIGN_START);
     applet->status = make_label(english ? "Loading weather data …" :
                                 "Lade Wetterdaten …", "weather-small");
     gtk_label_set_line_wrap(GTK_LABEL(applet->status), TRUE);
@@ -2981,12 +3056,12 @@ build_popover(WeatherApplet *applet)
                               "Sonnenzeiten · UV · Regen", "weather-small");
     gtk_label_set_line_wrap(GTK_LABEL(applet->info), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(applet->info), 42);
-    gtk_widget_set_halign(applet->info, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(applet->info, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(outer), applet->info, FALSE, FALSE, 2);
     applet->extras = make_label("", "weather-small");
     gtk_label_set_line_wrap(GTK_LABEL(applet->extras), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(applet->extras), 42);
-    gtk_widget_set_halign(applet->extras, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(applet->extras, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(outer), applet->extras, FALSE, FALSE, 2);
     add_separator(outer);
     applet->days_title = make_label(english ? "7-day forecast" :
@@ -2996,6 +3071,7 @@ build_popover(WeatherApplet *applet)
     for (guint i = 0; i < G_N_ELEMENTS(applet->day_columns); i++)
         applet->day_columns[i] = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
     gtk_box_pack_start(GTK_BOX(outer), applet->days_box, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), applet->warning, FALSE, FALSE, 0);
 
     applet->source = make_label("Wetterdaten: Open-Meteo.com", "weather-source");
     gtk_widget_set_halign(applet->source, GTK_ALIGN_END);
@@ -3340,6 +3416,14 @@ import_settings_file(WeatherApplet *applet,
         if (refresh >= 10 && refresh <= 180)
             applet->refresh_minutes = (guint) refresh;
     }
+    if (g_key_file_has_key(imported, "display", "forecast-days", NULL))
+    {
+        gint days = g_key_file_get_integer(imported, "display", "forecast-days", NULL);
+        if (days >= 5 && days <= 10)
+            applet->forecast_days = (guint) days;
+        else
+            g_warning("%s: invalid imported forecast-days setting: %d", APP_NAME, days);
+    }
     if (g_key_file_has_key(imported, "display", "theme", NULL))
     {
         gchar *theme = g_key_file_get_string(imported, "display",
@@ -3535,6 +3619,7 @@ preferences_response(GtkDialog *dialog,
                                                      "panel-temperature");
     GtkWidget *details = g_object_get_data(G_OBJECT(dialog), "details");
     GtkWidget *forecast = g_object_get_data(G_OBJECT(dialog), "forecast");
+    GtkWidget *forecast_days = g_object_get_data(G_OBJECT(dialog), "forecast-days");
     GtkWidget *saved_places = g_object_get_data(G_OBJECT(dialog),
                                                 "saved-places");
     GtkWidget *provider = g_object_get_data(G_OBJECT(dialog), "provider");
@@ -3563,6 +3648,8 @@ preferences_response(GtkDialog *dialog,
             gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(details));
         applet->show_forecast =
             gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(forecast));
+        applet->forecast_days = (guint) gtk_spin_button_get_value_as_int(
+            GTK_SPIN_BUTTON(forecast_days));
         applet->show_air_quality =
             gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(air_quality));
         applet->show_moon =
@@ -3639,6 +3726,7 @@ show_preferences(WeatherApplet *applet)
     GtkWidget *panel_temperature;
     GtkWidget *details;
     GtkWidget *forecast;
+    GtkWidget *forecast_days;
     GtkWidget *saved_places;
     GtkWidget *provider;
     GtkWidget *air_quality;
@@ -3760,10 +3848,20 @@ show_preferences(WeatherApplet *applet)
                                  applet->show_details);
     gtk_grid_attach(GTK_GRID(grid), details, 0, 13, 3, 1);
     forecast = gtk_check_button_new_with_label(
-        "Stunden- und 7-Tage-Vorschau anzeigen");
+        "Stunden- und Tagesvorschau anzeigen");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(forecast),
                                  applet->show_forecast);
     gtk_grid_attach(GTK_GRID(grid), forecast, 0, 14, 3, 1);
+    {
+        GtkWidget *days_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        label = make_label(use_english(applet) ? "Forecast days (5–10)" :
+                           "Vorschautage (5–10)", NULL);
+        forecast_days = gtk_spin_button_new_with_range(5, 10, 1);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(forecast_days), applet->forecast_days);
+        gtk_box_pack_start(GTK_BOX(days_row), label, TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(days_row), forecast_days, FALSE, FALSE, 0);
+        gtk_grid_attach(GTK_GRID(grid), days_row, 0, 31, 3, 1);
+    }
     label = make_label("Wetteranbieter für aktuelle Messwerte", NULL);
     gtk_grid_attach(GTK_GRID(grid), label, 0, 15, 1, 1);
     provider = provider_combo_new(applet->provider);
@@ -3827,7 +3925,7 @@ show_preferences(WeatherApplet *applet)
     gtk_grid_attach(GTK_GRID(grid), animations, 0, 27, 3, 1);
     {
         GtkWidget *updates = gtk_check_button_new_with_label(
-            "Täglich auf neue Version prüfen (GitHub)");
+            "Beim Start auf neue Version prüfen (GitHub)");
         GtkWidget *check_now = gtk_button_new_with_label("Jetzt prüfen");
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(updates),
                                      applet->update_check_enabled);
@@ -3859,6 +3957,7 @@ show_preferences(WeatherApplet *applet)
     g_object_set_data(G_OBJECT(dialog), "panel-temperature", panel_temperature);
     g_object_set_data(G_OBJECT(dialog), "details", details);
     g_object_set_data(G_OBJECT(dialog), "forecast", forecast);
+    g_object_set_data(G_OBJECT(dialog), "forecast-days", forecast_days);
     g_object_set_data(G_OBJECT(dialog), "saved-places", saved_places);
     g_object_set_data(G_OBJECT(dialog), "provider", provider);
     g_object_set_data(G_OBJECT(dialog), "air-quality", air_quality);
@@ -3895,6 +3994,8 @@ show_preferences(WeatherApplet *applet)
                      G_CALLBACK(preferences_changed), dialog);
     g_signal_connect(details, "toggled", G_CALLBACK(preferences_changed), dialog);
     g_signal_connect(forecast, "toggled",
+                     G_CALLBACK(preferences_changed), dialog);
+    g_signal_connect(forecast_days, "value-changed",
                      G_CALLBACK(preferences_changed), dialog);
     g_signal_connect(saved_places, "changed",
                      G_CALLBACK(preferences_changed), dialog);
