@@ -124,6 +124,88 @@ intercept_link_activation(GtkLabel *label, const gchar *uri, gpointer user_data)
 }
 
 static void
+test_copy_weather_values(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    GtkClipboard *clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    GtkWidget *dialog;
+    GtkWidget **checks;
+    gchar *text;
+    guint i;
+
+    load_settings(applet);
+    g_free(applet->language);
+    applet->language = g_strdup("de");
+    applet->weather = g_new0(WeatherData, 1);
+    applet->weather->temperature = 4;
+    applet->weather->weather_code = 45;
+    applet->weather->wind_speed = 10;
+    applet->weather->wind_direction = 225;
+    applet->weather->humidity = 98;
+    applet->weather->moon_phase = 135;
+
+    gtk_clipboard_set_text(clipboard, "unverändert", -1);
+    dialog = make_copy_values_dialog(applet);
+    checks = g_object_get_data(G_OBJECT(dialog), "weather-checks");
+    for (i = 0; i < 5; i++)
+        g_assert_true(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checks[i])));
+    gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+    text = gtk_clipboard_wait_for_text(clipboard);
+    g_assert_cmpstr(text, ==, "unverändert");
+    g_free(text);
+
+    dialog = make_copy_values_dialog(applet);
+    checks = g_object_get_data(G_OBJECT(dialog), "weather-checks");
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[1]), FALSE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[3]), FALSE);
+    gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    text = gtk_clipboard_wait_for_text(clipboard);
+    g_assert_cmpstr(text, ==, "🌡️ Temp: +4°C\n💨 Wind: ↙10 km/h\n🌙 Mond: 🌔");
+    g_free(text);
+
+    applet->fahrenheit = TRUE;
+    applet->weather->moon_phase = NAN;
+    dialog = make_copy_values_dialog(applet);
+    checks = g_object_get_data(G_OBJECT(dialog), "weather-checks");
+    g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(checks[0])), ==, "🌡️ Temp: +39°F");
+    g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(checks[4])), ==, "🌙 Mond: —");
+    for (i = 0; i < 5; i++)
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]), FALSE);
+    gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    text = gtk_clipboard_wait_for_text(clipboard);
+    g_assert_cmpstr(text, ==, "");
+    g_free(text);
+    applet_free(applet);
+}
+
+static void
+test_context_update_feedback(void)
+{
+    WeatherApplet *applet = g_new0(WeatherApplet, 1);
+    GList *windows;
+    GList *item;
+    GtkWidget *message = NULL;
+    gchar *text = NULL;
+
+    load_settings(applet);
+    g_free(applet->language);
+    applet->language = g_strdup("de");
+    make_test_popup(applet);
+    set_update_result(applet, APP_VERSION, NULL, TRUE, TRUE);
+    windows = gtk_window_list_toplevels();
+    for (item = windows; item; item = item->next)
+        if (GTK_IS_MESSAGE_DIALOG(item->data))
+            message = GTK_WIDGET(item->data);
+    g_assert_nonnull(message);
+    g_object_get(message, "text", &text, NULL);
+    g_assert_cmpstr(text, ==, "Du verwendest die aktuelle Version.");
+    g_free(text);
+    gtk_widget_destroy(message);
+    g_list_free(windows);
+    destroy_test_applet(applet);
+}
+
+static void
 test_popup_open(void)
 {
     WeatherApplet *applet = g_new0(WeatherApplet, 1);
@@ -136,6 +218,14 @@ test_popup_open(void)
     menu = make_test_popup(applet);
     g_assert_true(gtk_menu_button_get_popup(GTK_MENU_BUTTON(applet->button)) ==
                   GTK_MENU(menu));
+    {
+        GtkWidget *header = gtk_widget_get_parent(applet->place_name);
+        GList *children = gtk_container_get_children(GTK_CONTAINER(header));
+        g_assert_true(g_list_nth_data(children, 0) == applet->prev_button);
+        g_assert_true(g_list_nth_data(children, 1) == applet->place_name);
+        g_assert_true(g_list_nth_data(children, 2) == applet->next_button);
+        g_list_free(children);
+    }
     gtk_window_set_type_hint(GTK_WINDOW(window), GDK_WINDOW_TYPE_HINT_DOCK);
     gtk_window_set_default_size(GTK_WINDOW(window), 80, 40);
     gtk_container_add(GTK_CONTAINER(window), applet->button);
@@ -225,8 +315,9 @@ test_latest_release_tag(void)
         g_free(tag);
         g_bytes_unref(bytes);
     }
-    g_assert_cmpint(compare_versions("v0.7", APP_VERSION), >, 0);
-    g_assert_cmpint(compare_versions("v0.6", APP_VERSION), ==, 0);
+    g_assert_cmpint(compare_versions("v0.7.2", APP_VERSION), >, 0);
+    g_assert_cmpint(compare_versions("v0.7.1", APP_VERSION), ==, 0);
+    g_assert_cmpint(compare_versions("v0.7.1", "0.6"), >, 0);
 }
 
 static void
@@ -630,6 +721,8 @@ main(int argc, char **argv)
     g_test_add_func("/preferences/provider-persistence", test_provider_settings);
     g_test_add_func("/popup/version-footer", test_popup_version_footer);
     g_test_add_func("/popup/open", test_popup_open);
+    g_test_add_func("/context/copy-values", test_copy_weather_values);
+    g_test_add_func("/context/update-feedback", test_context_update_feedback);
     g_test_add_func("/updates/latest-release-tag", test_latest_release_tag);
     g_test_add_func("/popup/forecast-layout", test_popup_forecast_layout);
     g_test_add_func("/popup/hourly-forecast-visible", test_hourly_forecast_visible);

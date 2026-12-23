@@ -34,7 +34,7 @@ while [ "$#" -gt 0 ]; do
     if [ "$1" = "-d" ]; then
         shift
         case "$(cat "$archive")" in
-            archive) version=${MOCK_VERSION:-0.6} ;;
+            archive) version=${MOCK_VERSION:-0.7.1} ;;
             *) exit 1 ;;
         esac
         mkdir "$1/xfce4-tux-wetter-$version"
@@ -49,12 +49,12 @@ chmod +x "$test_dir/curl" "$test_dir/unzip"
 TEST_DIR=$test_dir
 PATH="$test_dir:$PATH"
 TMPDIR=$test_dir
-MOCK_RELEASE_URL='https://github.com/19nkn80/Tux-Wetter-XFCE4/releases/tag/v0.6'
+MOCK_RELEASE_URL='https://github.com/19nkn80/Tux-Wetter-XFCE4/releases/tag/v0.7.1'
 export TEST_DIR PATH TMPDIR MOCK_RELEASE_URL
 
 sh "$script" > "$test_dir/output"
 test -f "$test_dir/installed"
-grep -q 'releases/download/v0.6/xfce4-tux-wetter-0.6.zip' "$test_dir/log"
+grep -q 'releases/download/v0.7.1/xfce4-tux-wetter-0.7.1.zip' "$test_dir/log"
 rm -f "$test_dir/installed" "$test_dir/log"
 
 MOCK_RELEASE_URL='https://example.com/releases/tag/v0.5'

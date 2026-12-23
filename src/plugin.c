@@ -16,11 +16,12 @@
 #include <string.h>
 
 #define APP_NAME "TuX-Wetter"
-#define APP_VERSION "0.6"
+#define APP_VERSION "0.7.1"
 #define APP_USER_AGENT "TuX-Wetter-Xfce/" APP_VERSION
 #define UPDATE_DEFAULT 15
 #define PLACES_KEY "places"
 #define RELEASES_PAGE "https://github.com/19nkn80/Tux-Wetter-XFCE4/releases"
+#define PROJECT_PAGE "https://github.com/19nkn80/Tux-Wetter-XFCE4"
 #define LATEST_RELEASE_URL "https://api.github.com/repos/19nkn80/Tux-Wetter-XFCE4/releases/latest"
 #define ORIGINAL_RELEASES_URL "https://github.com/Mastertac2000/tux-wetter/releases"
 
@@ -2598,10 +2599,21 @@ show_update_dialog(WeatherApplet *applet)
 }
 
 static void
+show_info_message(const gchar *text, gboolean error)
+{
+    GtkWidget *dialog = gtk_message_dialog_new(
+        NULL, 0, error ? GTK_MESSAGE_ERROR : GTK_MESSAGE_INFO,
+        GTK_BUTTONS_CLOSE, "%s", text);
+    g_signal_connect_swapped(dialog, "response", G_CALLBACK(gtk_widget_destroy), dialog);
+    gtk_widget_show(dialog);
+}
+
+static void
 set_update_result(WeatherApplet *applet,
                   const gchar *latest,
                   const gchar *error_text,
-                  gboolean manual)
+                  gboolean manual,
+                  gboolean show_result)
 {
     gchar *text = NULL;
     gboolean english = use_english(applet);
@@ -2621,7 +2633,7 @@ set_update_result(WeatherApplet *applet,
         g_free(text);
         text = g_strdup_printf(english ? "Update available: %s" :
                                "Update verfügbar: %s", clean);
-        if (g_strcmp0(applet->notified_tag, latest) != 0)
+        if (show_result || g_strcmp0(applet->notified_tag, latest) != 0)
         {
             g_free(applet->notified_tag);
             applet->notified_tag = g_strdup(latest);
@@ -2637,6 +2649,8 @@ set_update_result(WeatherApplet *applet,
     }
     if (manual && applet->update_status)
         gtk_label_set_text(GTK_LABEL(applet->update_status), text);
+    if (show_result && (!latest || compare_versions(latest, APP_VERSION) <= 0))
+        show_info_message(text, error_text != NULL);
     g_free(text);
 }
 
@@ -2645,6 +2659,7 @@ typedef struct
     XfcePanelPlugin *plugin;
     SoupMessage *message;
     gboolean manual;
+    gboolean show_result;
 } UpdateRequest;
 
 static gboolean
@@ -2736,7 +2751,8 @@ update_loaded(GObject *source,
             applet->last_update_check = g_get_real_time() / G_USEC_PER_SEC;
             save_settings(applet);
         }
-        set_update_result(applet, latest, failure, request->manual);
+        set_update_result(applet, latest, failure, request->manual,
+                          request->show_result);
         g_free(latest);
     }
     if (bytes)
@@ -2749,7 +2765,8 @@ update_loaded(GObject *source,
 
 static void
 check_for_updates(WeatherApplet *applet,
-                  gboolean manual)
+                  gboolean manual,
+                  gboolean show_result)
 {
     SoupMessage *message;
     UpdateRequest *request;
@@ -2766,7 +2783,7 @@ check_for_updates(WeatherApplet *applet,
         g_warning("%s: cannot prepare update check", APP_NAME);
         set_update_result(applet, NULL, use_english(applet)
                           ? "Update check failed." : "Update-Prüfung fehlgeschlagen.",
-                          manual);
+                          manual, show_result);
         return;
     }
     headers = soup_message_get_request_headers(message);
@@ -2776,6 +2793,7 @@ check_for_updates(WeatherApplet *applet,
     request->plugin = g_object_ref(applet->plugin);
     request->message = g_object_ref(message);
     request->manual = manual;
+    request->show_result = show_result;
     soup_session_send_and_read_async(applet->session, message,
                                      G_PRIORITY_DEFAULT, NULL,
                                      update_loaded, request);
@@ -2889,7 +2907,155 @@ update_check_now_clicked(GtkButton *button,
     if (applet->update_status)
         gtk_label_set_text(GTK_LABEL(applet->update_status),
                            use_english(applet) ? "Checking …" : "Prüfe …");
-    check_for_updates(applet, TRUE);
+    check_for_updates(applet, TRUE, FALSE);
+}
+
+static const gchar *
+moon_symbol(gdouble phase)
+{
+    static const gchar *symbols[] = { "🌑", "🌒", "🌓", "🌔",
+                                      "🌕", "🌖", "🌗", "🌘" };
+    gdouble normalized = fmod(phase, 360.0);
+
+    if (normalized < 0)
+        normalized += 360.0;
+    return symbols[((guint) floor((normalized + 22.5) / 45.0)) % 8];
+}
+
+static void
+copy_values_response(GtkDialog *dialog, gint response, gpointer user_data)
+{
+    GtkWidget **checks = g_object_get_data(G_OBJECT(dialog), "weather-checks");
+    GString *text = g_string_new(NULL);
+    guint i;
+
+    (void) user_data;
+    if (response == GTK_RESPONSE_ACCEPT)
+    {
+        for (i = 0; i < 5; i++)
+            if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checks[i])))
+            {
+                if (text->len)
+                    g_string_append_c(text, '\n');
+                g_string_append(text, gtk_button_get_label(GTK_BUTTON(checks[i])));
+            }
+        gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
+                               text->str, (gint) text->len);
+    }
+    g_string_free(text, TRUE);
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+}
+
+static GtkWidget *
+make_copy_values_dialog(WeatherApplet *applet)
+{
+    const WeatherData *weather = applet->weather;
+    gboolean english = use_english(applet);
+    GtkWidget *dialog = gtk_dialog_new_with_buttons(
+        english ? "Copy values" : "Werte kopieren", NULL,
+        GTK_DIALOG_DESTROY_WITH_PARENT,
+        english ? "Cancel" : "Abbrechen", GTK_RESPONSE_CANCEL,
+        english ? "Copy" : "Kopieren", GTK_RESPONSE_ACCEPT, NULL);
+    GtkWidget **checks = g_new0(GtkWidget *, 5);
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    gchar *lines[5];
+    guint i;
+
+    lines[0] = weather && isfinite(weather->temperature)
+        ? g_strdup_printf("🌡️ Temp: %+.0f°%s",
+                          applet->fahrenheit ? weather->temperature * 9.0 / 5.0 + 32.0
+                                             : weather->temperature,
+                          applet->fahrenheit ? "F" : "C")
+        : g_strdup("🌡️ Temp: —");
+    lines[1] = g_strdup_printf("☁️ %s: %s", english ? "Clouds" : "Wolken",
+                               weather && weather->weather_code >= 0
+                               ? (english ? weather_description_english(weather->weather_code,
+                                                                         weather->is_day)
+                                          : weather_description(weather->weather_code,
+                                                                weather->is_day))
+                               : "—");
+    lines[2] = weather && isfinite(weather->wind_speed)
+        ? g_strdup_printf("💨 Wind: %s%.0f km/h", wind_arrow(weather->wind_direction),
+                          weather->wind_speed)
+        : g_strdup("💨 Wind: —");
+    lines[3] = weather && isfinite(weather->humidity)
+        ? g_strdup_printf("💧 %s: %.0f%%", english ? "Humidity" : "Feuchte",
+                          weather->humidity)
+        : g_strdup_printf("💧 %s: —", english ? "Humidity" : "Feuchte");
+    lines[4] = g_strdup_printf("🌙 %s: %s", english ? "Moon" : "Mond",
+                               weather && isfinite(weather->moon_phase)
+                               ? moon_symbol(weather->moon_phase) : "—");
+    for (i = 0; i < G_N_ELEMENTS(lines); i++)
+    {
+        checks[i] = gtk_check_button_new_with_label(lines[i]);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]), TRUE);
+        gtk_box_pack_start(GTK_BOX(content), checks[i], FALSE, FALSE, 4);
+        g_free(lines[i]);
+    }
+    g_object_set_data_full(G_OBJECT(dialog), "weather-checks", checks, g_free);
+    g_signal_connect(dialog, "response", G_CALLBACK(copy_values_response), NULL);
+    return dialog;
+}
+
+static void
+copy_values_menu_activated(GtkMenuItem *item, gpointer user_data)
+{
+    GtkWidget *dialog = make_copy_values_dialog(user_data);
+    (void) item;
+    gtk_widget_show_all(dialog);
+}
+
+static void
+update_menu_activated(GtkMenuItem *item, gpointer user_data)
+{
+    (void) item;
+    check_for_updates(user_data, TRUE, TRUE);
+}
+
+static void
+project_menu_activated(GtkMenuItem *item, gpointer user_data)
+{
+    WeatherApplet *applet = user_data;
+    GError *error = NULL;
+    (void) item;
+
+    if (!g_app_info_launch_default_for_uri(PROJECT_PAGE, NULL, &error))
+    {
+        gchar *message = g_strdup_printf(
+            use_english(applet) ? "Could not open GitHub: %s" :
+                                  "GitHub konnte nicht geöffnet werden: %s",
+            error->message);
+        g_warning("%s: %s", APP_NAME, message);
+        show_info_message(message, TRUE);
+        g_free(message);
+        g_clear_error(&error);
+    }
+}
+
+static void
+add_context_menu_items(WeatherApplet *applet)
+{
+    gboolean english = use_english(applet);
+    const struct {
+        const gchar *label;
+        GCallback callback;
+    } actions[] = {
+        { english ? "Copy values" : "Werte kopieren",
+          G_CALLBACK(copy_values_menu_activated) },
+        { english ? "Check for GitHub updates" : "Nach GitHub-Updates suchen",
+          G_CALLBACK(update_menu_activated) },
+        { english ? "Open GitHub project" : "GitHub-Projekt öffnen",
+          G_CALLBACK(project_menu_activated) }
+    };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(actions); i++)
+    {
+        GtkWidget *item = gtk_menu_item_new_with_label(actions[i].label);
+        g_signal_connect(item, "activate", actions[i].callback, applet);
+        gtk_widget_show(item);
+        xfce_panel_plugin_menu_insert_item(applet->plugin, GTK_MENU_ITEM(item));
+    }
 }
 
 static void
@@ -4140,6 +4306,7 @@ construct_plugin(XfcePanelPlugin *plugin)
     gtk_container_add(GTK_CONTAINER(applet->button), applet->panel_box);
     gtk_container_add(GTK_CONTAINER(plugin), applet->button);
     xfce_panel_plugin_add_action_widget(plugin, applet->button);
+    add_context_menu_items(applet);
     g_signal_connect(plugin, "configure-plugin",
                      G_CALLBACK(configure_plugin), applet);
     xfce_panel_plugin_menu_show_configure(plugin);
@@ -4170,7 +4337,7 @@ construct_plugin(XfcePanelPlugin *plugin)
     fetch_weather(applet);
     if (applet->auto_location)
         fetch_auto_location(applet);
-    check_for_updates(applet, FALSE);
+    check_for_updates(applet, FALSE, FALSE);
 }
 
 XFCE_PANEL_PLUGIN_REGISTER(construct_plugin)
