@@ -98,6 +98,57 @@ sich in den Einstellungen abschalten oder per Button sofort starten.
 Ein erneut veröffentlichtes Release mit derselben Versionsnummer wird nicht
 als Update erkannt; ein manuelles Update ist weiterhin möglich.
 
+## Versionsverlauf
+
+### 0.7.1
+
+- Rechtsklickmenü um **Werte kopieren**, **Nach GitHub-Updates suchen** und
+  **GitHub-Projekt öffnen** erweitert.
+- Wetterwerte und Symbole im Kopierdialog einzeln für die Zwischenablage
+  auswählbar; Abbrechen lässt die Zwischenablage unverändert.
+- Ortsname zwischen den Pfeilen zum Ortswechsel.
+
+### 0.6
+
+- Tagesvorschau in den Einstellungen auf fünf bis zehn Tage einstellbar.
+- Wetterfenster überarbeitet: Temperaturbereichsbalken und Tag-/Nachtsymbole.
+- Updateprüfung bei jedem Start; das Update verwendet die ZIP-Datei des
+  neuesten GitHub-Releases und benötigt `unzip`.
+
+### 0.5
+
+- Mastertac im Versionshinweis verlinkt auf die Release-Seite des KDE-Originals.
+- Updateprüfung und manuelles Update verwenden das neueste veröffentlichte
+  GitHub-Release.
+
+### 0.4
+
+- Versionsnummer und Hinweis auf das ursprüngliche KDE-Widget von Mastertac
+  im Wetterfenster ergänzt.
+- Wetterfenster kompakter gestaltet; Tagesvorschau und Stundenübersicht
+  ausgerichtet.
+- Tagesverlauf als Übersicht mit Uhrzeit, Wettersymbol und Temperatur statt
+  als Graph dargestellt.
+
+### 0.3
+
+- Speicherung und Anzeige des ausgewählten Wetteranbieters korrigiert;
+  ältere gespeicherte Anbieternamen werden nach Möglichkeit übernommen.
+
+### 0.2
+
+- Pfeile zum Wechseln gespeicherter Orte und Zahnrad für die Einstellungen.
+- GitHub-Updateprüfung und Update-Skript ergänzt.
+- Dialog **Über TuX-Wetter** mit Versionsnummer und Hinweis auf Mastertacs
+  KDE-Original ergänzt.
+
+### 0.1
+
+- Erste native XFCE-Panel-Version mit Wetteranzeige, Ortsverwaltung,
+  Stunden- und Tagesvorschau, Wetterwarnungen und Einstellungen.
+- Kostenlose Wetterdienste ohne API-Schlüssel sowie benutzerlokale
+  Installation und Sicherung der Einstellungen.
+
 ## Einstellungen und Fehlerhilfe
 
 Die Einstellungen bleiben bei Updates erhalten und liegen unter

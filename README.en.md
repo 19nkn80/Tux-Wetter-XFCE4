@@ -64,6 +64,43 @@ the panel. The update script requires `curl`, `unzip` and `make`.
 Republishing the same version is not detected as an update; it can still be
 installed manually with `./update-user.sh`.
 
+## Version history
+
+### 0.7.1
+- Added right-click actions to copy selected weather values with symbols,
+  check GitHub for updates, and open the project.
+- Placed the location name between the location-switching arrows.
+
+### 0.6
+- Made the forecast length configurable from five to ten days.
+- Updated the layout with temperature range bars and day/night icons.
+- Added update checks at startup and installation from the latest release ZIP;
+  updates require `unzip`.
+
+### 0.5
+- Linked Mastertac in the version credit to the original KDE releases.
+- Changed update checks and manual updates to use the latest published
+  GitHub release.
+
+### 0.4
+- Added the version and KDE original credit to the weather popup.
+- Made the popup more compact and aligned the daily and hourly forecasts.
+- Replaced the daily graph with times, weather icons, and temperatures.
+
+### 0.3
+- Fixed persistence and display of the selected weather provider, including
+  migration of older saved provider names where possible.
+
+### 0.2
+- Added location-switching arrows, a settings button, a GitHub update check,
+  and an update script.
+- Added an About dialog with the version and credit to Mastertac.
+
+### 0.1
+- First native XFCE panel version with weather, saved locations, hourly and
+  daily forecasts, warnings, settings, and user-local installation.
+- Free weather services without API keys and settings backup support.
+
 This is a native GTK/Xfce UI, not a way to load the Plasma `.plasmoid` in Xfce.
 Some Plasma behavior is still not ported: MET Norway and DWD do not yet provide
 their own forecast timelines; measured readings from MeteoSchweiz and
